@@ -1,0 +1,3055 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>住宅ローン12行一括比較（スマホ・PC対応版）</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+      background-color: #f1f5f9;
+      -webkit-tap-highlight-color: transparent;
+    }
+    input[type="range"] {
+      accent-color: #2563eb;
+      height: 28px;
+    }
+    /* iOS Safariでの自動ズーム防止 */
+    input[type="text"], input[type="number"], select {
+      font-size: 16px !important;
+    }
+    @media (min-width: 768px) {
+      input[type="text"], input[type="number"], select {
+        font-size: 13px !important;
+      }
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    @media print {
+      body { background-color: #ffffff !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      .no-print { display: none !important; }
+      .print-full { display: block !important; width: 100% !important; max-width: 100% !important; grid-column: span 12 / span 12 !important; }
+      .print-only { display: block !important; }
+      .shadow-sm, .shadow-md, .shadow-lg { box-shadow: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useMemo, useEffect, useCallback, useRef } = React;
+
+    // ========================================================================
+    // 1. 12金融機関・審査パラメータ（2026年12月更新版・Excel「へんぴ」準拠）
+    // ========================================================================
+
+    const BANK_PRESETS = {
+      sbi: {
+        id: 'sbi', shortName: 'SBI', name: 'SBI（SMTBネット銀行）', badge: '対面コース最優遇・全国対応',
+        rateTypeLabel: '変動金利', baseRate: 4.025, appliedRate: 1.600, premierAppliedRate: 1.600,
+        screeningRate: 3.500, dtiThresholdMan: 0, dtiUnder: 0.35, dtiOver: 0.35,
+        maxScreeningYears: 35, maxBorrowingYears: 35, maxCompletionAge: 79,
+        incomeMultipleCap: null, usePvCalc: true, minIncomePair: 3000000,
+        feeRate: 0.022, guaranteeRate35y: 0.00, adminFeeGuarantee: 55000,
+        rateDiffUpfront: 0.15, rateDiffIncluded: 0.25,
+        note: '全国対応（WEB完結コースは新規受付終了・対面相談コース基準）',
+      },
+      fukuokabank: {
+        id: 'fukuokabank', shortName: '福銀', name: '福岡銀行', badge: '最長50年・年収10倍上限',
+        rateTypeLabel: '変動金利', baseRate: 3.975, appliedRate: 1.525, premierAppliedRate: 1.375,
+        screeningRate: 3.500, dtiThresholdMan: 500, dtiUnder: 0.35, dtiOver: 0.40,
+        maxScreeningYears: 50, maxBorrowingYears: 50, maxCompletionAge: 81,
+        incomeMultipleCap: 100000, usePvCalc: true, minIncomePair: 2500000,
+        feeRate: 0.022, guaranteeRate35y: 0.0206, adminFeeGuarantee: 55000,
+        rateDiffUpfront: 0.05, rateDiffIncluded: 0.25,
+        note: '最優遇1.375%は年収700万円以上（合算900万円以上）または公務員条件',
+      },
+      ncbank: {
+        id: 'ncbank', shortName: '西銀', name: '西日本シティ銀行', badge: '最長52年・完済84歳',
+        rateTypeLabel: '変動金利', baseRate: 3.625, appliedRate: 1.575, premierAppliedRate: 1.375,
+        screeningRate: 3.500, dtiThresholdMan: 500, dtiUnder: 0.35, dtiOver: 0.40,
+        maxScreeningYears: 50, maxBorrowingYears: 52, maxCompletionAge: 84,
+        incomeMultipleCap: 100000, usePvCalc: true, minIncomePair: 2000000,
+        feeRate: 0.022, guaranteeRate35y: 0.0206, adminFeeGuarantee: 55000,
+        rateDiffUpfront: 0.10, rateDiffIncluded: 0.20,
+        note: '営業エリア内居住・勤務が条件（最長借入52年・完済年齢84歳）',
+      },
+      sagabank: {
+        id: 'sagabank', shortName: '佐賀銀', name: '佐賀銀行（通常・佐銀保証）', badge: '審査3.1%・最長50年',
+        rateTypeLabel: '変動金利', baseRate: 3.625, appliedRate: 1.250, premierAppliedRate: 1.250,
+        screeningRate: 3.100, dtiThresholdMan: 400, dtiUnder: 0.35, dtiOver: 0.40,
+        maxScreeningYears: 50, maxBorrowingYears: 50, maxCompletionAge: 81,
+        incomeMultipleCap: 100000, usePvCalc: true, minIncomePair: 2000000,
+        feeRate: 0.022, guaranteeRate35y: 0.0206, adminFeeGuarantee: 55000,
+        rateDiffUpfront: 0.05, rateDiffIncluded: 0.20,
+        note: '年収100万円以上、勤続1年以上（自営2年以上）',
+      },
+      sagabank_zenkoku: {
+        id: 'sagabank_zenkoku', shortName: '佐賀銀(全国)', name: '佐賀銀行（全国保証枠）', badge: '実行金利1.25%そのまま審査',
+        rateTypeLabel: '変動金利', baseRate: 3.625, appliedRate: 1.250, premierAppliedRate: 1.250,
+        screeningRate: 1.250, dtiThresholdMan: 400, dtiUnder: 0.30, dtiOver: 0.35,
+        maxScreeningYears: 50, maxBorrowingYears: 50, maxCompletionAge: 79,
+        incomeMultipleCap: 100000, usePvCalc: true, minIncomePair: 1500000,
+        feeRate: 0.022, guaranteeRate35y: 0.0216, adminFeeGuarantee: 55000,
+        rateDiffUpfront: 0.05, rateDiffIncluded: 0.20,
+        note: '全国保証枠利用（実行金利1.25%ベースでPV試算・年収10倍上限）',
+      },
+      kitakyushubank: {
+        id: 'kitakyushubank', shortName: '北九州銀', name: '北九州銀行', badge: '審査3.1%・年収9.9倍上限',
+        rateTypeLabel: '変動金利', baseRate: 3.375, appliedRate: 1.650, premierAppliedRate: 1.520,
+        screeningRate: 3.100, dtiThresholdMan: 500, dtiUnder: 0.35, dtiOver: 0.40,
+        maxScreeningYears: 50, maxBorrowingYears: 50, maxCompletionAge: 81,
+        incomeMultipleCap: 99000, usePvCalc: true, minIncomePair: 2000000,
+        feeRate: 0.022, guaranteeRate35y: 0.0206, adminFeeGuarantee: 55000,
+        rateDiffUpfront: 0.13, rateDiffIncluded: 0.25,
+        note: '年収200万円以上（最優遇プラン1.52%は年収500万円以上条件あり）',
+      },
+      miyagin_p: {
+        id: 'miyagin_p', shortName: '宮銀(満P)', name: '宮崎銀行（満額快答プレミアム）', badge: '福岡市限定・審査2.8%',
+        rateTypeLabel: '変動金利', baseRate: 3.625, appliedRate: 1.225, premierAppliedRate: 1.225,
+        screeningRate: 2.800, dtiThresholdMan: 400, dtiUnder: 0.30, dtiOver: 0.35,
+        maxScreeningYears: 40, maxBorrowingYears: 49, maxCompletionAge: 81,
+        incomeMultipleCap: 99000, usePvCalc: true, minIncomePair: 2000000,
+        feeRate: 0.022, guaranteeRate35y: 0.0206, adminFeeGuarantee: 55000,
+        rateDiffUpfront: 0.10, rateDiffIncluded: 0.20,
+        note: '【重要】福岡市のみ対象。給与振込または公共料金3項目指定必須。契約・派遣(勤続3年以上)100%合算可',
+      },
+      miyagin_s: {
+        id: 'miyagin_s', shortName: '宮銀(満定)', name: '宮崎銀行（満額快答 定額型）', badge: '審査2.8%・手数料定額型',
+        rateTypeLabel: '変動金利', baseRate: 3.625, appliedRate: 1.850, premierAppliedRate: 1.850,
+        screeningRate: 2.800, dtiThresholdMan: 400, dtiUnder: 0.35, dtiOver: 0.40,
+        maxScreeningYears: 40, maxBorrowingYears: 49, maxCompletionAge: 81,
+        incomeMultipleCap: 99000, usePvCalc: true, minIncomePair: 1500000,
+        feeRate: 0.022, guaranteeRate35y: 0.0206, adminFeeGuarantee: 55000,
+        rateDiffUpfront: 0.10, rateDiffIncluded: 0.20,
+        note: '融資手数料定額型（審査年数40年上限・年収9.9倍上限）',
+      },
+      megabank: {
+        id: 'megabank', shortName: 'ﾒｶﾞﾊﾞﾝｸ', name: 'メガバンク（MUFG/SMBC/みずほ）', badge: '審査3.8%・倍率上限なし',
+        rateTypeLabel: '変動金利', baseRate: 3.475, appliedRate: 1.445, premierAppliedRate: 1.275,
+        screeningRate: 3.800, dtiThresholdMan: 0, dtiUnder: 0.35, dtiOver: 0.35,
+        maxScreeningYears: 35, maxBorrowingYears: 35, maxCompletionAge: 80,
+        incomeMultipleCap: null, usePvCalc: true, minIncomePair: 3000000,
+        feeRate: 0.022, guaranteeRate35y: 0.0206, adminFeeGuarantee: 33000,
+        rateDiffUpfront: 0.10, rateDiffIncluded: 0.20,
+        note: '勤続1年未満でも見込み年収で審査可。物件の担保評価・耐震基準審査が厳格',
+      },
+      flat35: {
+        id: 'flat35', shortName: 'F35', name: 'フラット35（全期間固定）', badge: '全期間固定・完済70歳設定',
+        rateTypeLabel: '全期間固定', baseRate: 3.850, appliedRate: 3.850, premierAppliedRate: 3.850,
+        screeningRate: 3.850, dtiThresholdMan: 400, dtiUnder: 0.30, dtiOver: 0.35,
+        maxScreeningYears: 35, maxBorrowingYears: 35, maxCompletionAge: 70,
+        incomeMultipleCap: null, usePvCalc: true, minIncomePair: 1000000,
+        feeRate: 0.022, guaranteeRate35y: 0, adminFeeGuarantee: 0,
+        rateDiffUpfront: 0, rateDiffIncluded: 0,
+        note: '全国対応・技術基準適合必須（完済年齢上限はシート設定値の70歳で試算）',
+      },
+      onga_shinkin: {
+        id: 'onga_shinkin', shortName: '遠賀', name: '遠賀信用金庫', badge: '年収約10倍枠・筑紫野/糸島外',
+        rateTypeLabel: '変動金利', baseRate: 3.775, appliedRate: 1.350, premierAppliedRate: 1.350,
+        screeningRate: 3.500, dtiThresholdMan: 0, dtiUnder: 0.35, dtiOver: 0.35,
+        maxScreeningYears: 47, maxBorrowingYears: 47, maxCompletionAge: 79,
+        incomeMultipleCap: 99999, usePvCalc: false, minIncomePair: 1500000,
+        feeRate: 0.022, guaranteeRate35y: 0.0180, adminFeeGuarantee: 33000,
+        rateDiffUpfront: 0.10, rateDiffIncluded: 0.20,
+        note: '【重要】筑紫野市・糸島市は営業エリア外のため取扱不可。年収倍率上限にて算出',
+      },
+      kyusyu_rokin: {
+        id: 'kyusyu_rokin', shortName: '労金', name: '九州労働金庫', badge: '実行金利1.3%そのまま審査',
+        rateTypeLabel: '変動金利', baseRate: 3.125, appliedRate: 1.300, premierAppliedRate: 1.300,
+        screeningRate: 1.300, dtiThresholdMan: 0, dtiUnder: 0.35, dtiOver: 0.35,
+        maxScreeningYears: 40, maxBorrowingYears: 40, maxCompletionAge: 80,
+        incomeMultipleCap: null, usePvCalc: true, minIncomePair: 1500000,
+        feeRate: 0.022, guaranteeRate35y: 0.0150, adminFeeGuarantee: 33000,
+        rateDiffUpfront: 0.08, rateDiffIncluded: 0.20,
+        note: '実行金利1.300%＝審査金利で試算・倍率上限なし。九州管内居住・勤務の勤労者対象',
+      },
+    };
+
+    const BANK_ORDER = [
+      'sbi', 'fukuokabank', 'ncbank', 'sagabank', 'sagabank_zenkoku', 'kitakyushubank',
+      'miyagin_p', 'miyagin_s', 'megabank', 'flat35', 'onga_shinkin', 'kyusyu_rokin'
+    ];
+
+    const DANSHIN_OPTIONS = [
+      { id: 'standard', name: '一般団信（標準 +0.0%）', addonRate: 0.00 },
+      { id: 'cancer_100_u40', name: 'がん100%保障（年齢優遇 +0.1%）', addonRate: 0.10 },
+      { id: 'cancer_100', name: 'がん100%保障（通常 +0.2%）', addonRate: 0.20 },
+      { id: 'all_disease', name: '全疾病・3大疾病保障（+0.3%）', addonRate: 0.30 },
+      { id: 'wide', name: 'ワイド団信（+0.3%）', addonRate: 0.30 },
+    ];
+
+    const HOUSING_OPTIONS = [
+      { id: 'long_life', name: '認定長期優良・低炭素住宅（13年 / 上限4,500〜5,000万）' },
+      { id: 'zeh', name: 'ZEH水準省エネ住宅（13年 / 上限3,500〜4,500万）' },
+      { id: 'energy_saving', name: '省エネ基準適合住宅（13年 / 上限3,000〜4,000万）' },
+      { id: 'used_eco', name: '既存（中古）省エネ適合住宅（10年 / 上限3,000万）' },
+      { id: 'general_new', name: '一般の新築住宅・省エネ非適合（2026年原則対象外）' },
+    ];
+
+    const LOCAL_STORAGE_KEY = 'fukuoka_mortgage_sim_presets_mobile_v1';
+
+    const DEFAULT_PRESET_SLOTS = [
+      { id: 0, label: 'お客様プランA（標準）', savedAt: null, data: null },
+      { id: 1, label: 'お客様プランB（合算/ペア）', savedAt: null, data: null },
+      { id: 2, label: 'お客様プランC（別物件案）', savedAt: null, data: null },
+    ];
+
+    // ========================================================================
+    // 2. 金融計算エンジン（安全ガード完備）
+    // ========================================================================
+
+    function toSafeNum(val, fallback = 0) {
+      const n = Number(val);
+      return Number.isFinite(n) ? n : fallback;
+    }
+
+    function calcMaxPrincipal(annualRepaymentLimit, annualRatePct, years) {
+      const safeYears = Math.max(1, Math.floor(toSafeNum(years, 1)));
+      const safeLimit = toSafeNum(annualRepaymentLimit, 0);
+      if (safeLimit <= 0) return 0;
+      const monthlyLimit = safeLimit / 12;
+      const n = safeYears * 12;
+      const r = Math.max(0, toSafeNum(annualRatePct, 0)) / 100 / 12;
+      if (r === 0) return monthlyLimit * n;
+      return monthlyLimit * ((1 - Math.pow(1 + r, -n)) / r);
+    }
+
+    function calcProgressWithBonusAtYear(totalPrincipal, annualRatePct, totalYears, elapsedYears, bonusRatioPct = 0) {
+      const safePrincipal = Math.max(0, toSafeNum(totalPrincipal, 0));
+      const safeYears = Math.max(1, Math.floor(toSafeNum(totalYears, 1)));
+      const safeElapsed = Math.max(0, Math.floor(toSafeNum(elapsedYears, 0)));
+
+      if (safePrincipal <= 0) {
+        return { monthlyPayment: 0, bonusPayment: 0, annualPayment: 0, paidSoFar: 0, remainingBalance: 0 };
+      }
+
+      const bRatio = Math.min(0.5, Math.max(0, toSafeNum(bonusRatioPct, 0) / 100));
+      const monthlyPrincipal = Math.round(safePrincipal * (1 - bRatio));
+      const bonusPrincipal = safePrincipal - monthlyPrincipal;
+
+      const nM = safeYears * 12;
+      const kM = Math.min(Math.max(0, safeElapsed * 12), nM);
+      const rM = Math.max(0, toSafeNum(annualRatePct, 0)) / 100 / 12;
+
+      let monthlyPayment = 0;
+      let paidM = 0;
+      let remM = 0;
+
+      if (monthlyPrincipal > 0) {
+        if (rM === 0) {
+          monthlyPayment = monthlyPrincipal / nM;
+          paidM = monthlyPayment * kM;
+          remM = Math.max(0, monthlyPrincipal - paidM);
+        } else {
+          const powN = Math.pow(1 + rM, nM);
+          const powK = Math.pow(1 + rM, kM);
+          monthlyPayment = (monthlyPrincipal * rM * powN) / (powN - 1);
+          paidM = monthlyPayment * kM;
+          remM = (monthlyPrincipal * (powN - powK)) / (powN - 1);
+        }
+      }
+
+      const nB = safeYears * 2;
+      const kB = Math.min(Math.max(0, safeElapsed * 2), nB);
+      const rB = Math.max(0, toSafeNum(annualRatePct, 0)) / 100 / 2;
+
+      let bonusPayment = 0;
+      let paidB = 0;
+      let remB = 0;
+
+      if (bonusPrincipal > 0) {
+        if (rB === 0) {
+          bonusPayment = bonusPrincipal / nB;
+          paidB = bonusPayment * kB;
+          remB = Math.max(0, bonusPrincipal - paidB);
+        } else {
+          const powNB = Math.pow(1 + rB, nB);
+          const powKB = Math.pow(1 + rB, kB);
+          bonusPayment = (bonusPrincipal * rB * powNB) / (powNB - 1);
+          paidB = bonusPayment * kB;
+          remB = (bonusPrincipal * (powNB - powKB)) / (powNB - 1);
+        }
+      }
+
+      const mRound = Math.round(monthlyPayment);
+      const bRound = Math.round(bonusPayment);
+
+      return {
+        monthlyPayment: mRound,
+        bonusPayment: bRound,
+        annualPayment: mRound * 12 + bRound * 2,
+        paidSoFar: Math.round(paidM + paidB),
+        remainingBalance: Math.max(0, Math.round(remM + remB)),
+      };
+    }
+
+    function calcGuaranteeRefund(initialGuaranteeFee, totalYears, elapsedYears) {
+      const safeYears = Math.max(1, Math.floor(toSafeNum(totalYears, 1)));
+      if (elapsedYears >= safeYears || elapsedYears <= 0 || initialGuaranteeFee <= 0) return 0;
+      const remainingRatio = (safeYears - elapsedYears) / safeYears;
+      const grossRefund = initialGuaranteeFee * Math.pow(remainingRatio, 1.45);
+      return Math.max(0, Math.round(grossRefund - 11000));
+    }
+
+    function calculateBorrowingCapacity(input) {
+      const {
+        bankId, mode, ageA = 32,
+        incomeA = 0, otherDebtA = 0,
+        incomeB = 0, otherDebtB = 0,
+        partnerEmployment = 'regular',
+        isCivilServant = false,
+        targetArea = 'fukuoka_city',
+      } = input;
+
+      const bank = BANK_PRESETS[bankId] || BANK_PRESETS.fukuokabank;
+      const safeAge = Math.min(75, Math.max(18, Math.floor(toSafeNum(ageA, 32))));
+      const safeIncA = Math.max(0, toSafeNum(incomeA, 0));
+      const safeIncB = Math.max(0, toSafeNum(incomeB, 0));
+      const safeDebtA = Math.max(0, toSafeNum(otherDebtA, 0));
+      const safeDebtB = Math.max(0, toSafeNum(otherDebtB, 0));
+
+      let effectiveCombineRatio = 0;
+      if (mode === 'pair') {
+        effectiveCombineRatio = partnerEmployment === 'part' ? 0 : 1.0;
+      } else if (mode === 'combine') {
+        if (partnerEmployment === 'regular') {
+          effectiveCombineRatio = 1.0;
+        } else if (partnerEmployment === 'contract') {
+          effectiveCombineRatio = bankId === 'miyagin_p' ? 1.0 : 0.5;
+        } else {
+          effectiveCombineRatio = 0;
+        }
+      }
+
+      const effectiveIncome = safeIncA + (mode === 'single' ? 0 : safeIncB * effectiveCombineRatio);
+      const effectiveIncomeMan = effectiveIncome / 10000;
+      const effectiveOtherDebt = safeDebtA + (mode === 'single' ? 0 : safeDebtB);
+
+      const totalGrossIncome = safeIncA + (mode === 'single' ? 0 : safeIncB);
+      let isPremierApplied = false;
+      if (bankId === 'fukuokabank' || bankId === 'ncbank') {
+        isPremierApplied = safeIncA >= 7000000 || totalGrossIncome >= 9000000 || isCivilServant;
+      } else if (bankId === 'kitakyushubank') {
+        isPremierApplied = effectiveIncome >= 5000000;
+      } else {
+        isPremierApplied = safeIncA >= 7000000 || totalGrossIncome >= 9000000;
+      }
+      const appliedRate = isPremierApplied ? bank.premierAppliedRate : bank.appliedRate;
+
+      let dtiLimit = bank.dtiOver;
+      if (bank.dtiThresholdMan > 0 && effectiveIncomeMan < bank.dtiThresholdMan) {
+        dtiLimit = bank.dtiUnder;
+      }
+
+      const remainingAgeYears = Math.max(1, bank.maxCompletionAge - safeAge);
+      const screeningYears = Math.min(bank.maxScreeningYears, remainingAgeYears);
+      const maxBorrowingYears = Math.min(bank.maxBorrowingYears, remainingAgeYears);
+
+      const annualRepaymentLimit = effectiveIncome * dtiLimit - effectiveOtherDebt;
+      const pvRaw = bank.usePvCalc
+        ? calcMaxPrincipal(annualRepaymentLimit, bank.screeningRate, screeningYears)
+        : Infinity;
+
+      const multipleCapRaw = bank.incomeMultipleCap
+        ? effectiveIncomeMan * bank.incomeMultipleCap
+        : Infinity;
+
+      let isAreaRestricted = false;
+      let areaRestrictionReason = '';
+      if (bankId === 'miyagin_p' && targetArea !== 'fukuoka_city') {
+        isAreaRestricted = true;
+        areaRestrictionReason = '福岡市外のため対象外（福岡市限定）';
+      }
+      if (bankId === 'onga_shinkin' && targetArea === 'chikushino_itoshima') {
+        isAreaRestricted = true;
+        areaRestrictionReason = '筑紫野市・糸島市は営業エリア外';
+      }
+
+      const finalRaw = isAreaRestricted ? 0 : Math.max(0, Math.min(pvRaw, multipleCapRaw));
+      const maxBorrowing = Math.floor(finalRaw / 10000) * 10000;
+      const isCappedByMultiple = !isAreaRestricted && bank.usePvCalc && bank.incomeMultipleCap !== null && multipleCapRaw < pvRaw;
+
+      const warnings = [];
+      if (isAreaRestricted) {
+        warnings.push(`【エリア対象外】${bank.name}：${areaRestrictionReason}`);
+      }
+      if (bank.note) {
+        warnings.push(bank.note);
+      }
+      if (mode !== 'single' && partnerEmployment === 'part') {
+        warnings.push('パート・アルバイトは各行共通ルールにより収入合算不可（0%）として計算しています。');
+      } else if (mode === 'combine' && partnerEmployment === 'contract') {
+        if (bankId === 'miyagin_p') {
+          warnings.push('宮銀(満P)特例により、勤続3年以上の契約・派遣社員は100%満額合算で試算しています。');
+        } else {
+          warnings.push('契約・派遣社員のため、パートナー年収の50%のみ合算しています。');
+        }
+      }
+      if (isCappedByMultiple) {
+        warnings.push(`${bank.shortName}は年収倍率上限（${(bank.incomeMultipleCap / 10000).toFixed(2)}倍）が適用されています。`);
+      }
+      if (effectiveOtherDebt > 0) {
+        warnings.push(`既存ローン（年間${Math.round(effectiveOtherDebt / 10000)}万円・※奨学金除く）を返済比率枠から差し引いています。`);
+      }
+
+      return {
+        bankId, bankName: bank.name, shortName: bank.shortName, maxBorrowing,
+        appliedRate, screeningRate: bank.screeningRate, dtiLimit,
+        screeningYears, maxBorrowingYears, maxCompletionAge: bank.maxCompletionAge,
+        effectiveCombineRatio, isPremierApplied, isCappedByMultiple,
+        isAreaRestricted, areaRestrictionReason, warnings,
+      };
+    }
+
+    function estimateTaxCapFromProfile(profile) {
+      const grossIncome = Math.max(0, toSafeNum(profile.grossIncome, 0));
+      const hasSpouseDeduction = Boolean(profile.hasSpouseDeduction);
+      let employmentDeduction = 0;
+      if (grossIncome <= 1625000) employmentDeduction = 550000;
+      else if (grossIncome <= 1800000) employmentDeduction = grossIncome * 0.4 - 100000;
+      else if (grossIncome <= 3600000) employmentDeduction = grossIncome * 0.3 + 80000;
+      else if (grossIncome <= 6600000) employmentDeduction = grossIncome * 0.2 + 440000;
+      else if (grossIncome <= 8500000) employmentDeduction = grossIncome * 0.1 + 1100000;
+      else employmentDeduction = 1950000;
+
+      const socialInsurance = grossIncome <= 8000000
+        ? Math.round(grossIncome * 0.15)
+        : Math.round(1200000 + (grossIncome - 8000000) * 0.1);
+
+      const basicDeduction = grossIncome <= 24000000 ? 480000 : 0;
+      const spouseDeduction = hasSpouseDeduction ? 380000 : 0;
+      const rawTaxableIncome = grossIncome - employmentDeduction - socialInsurance - basicDeduction - spouseDeduction;
+      const taxableIncome = Math.max(0, Math.floor(rawTaxableIncome / 1000) * 1000);
+
+      let baseIncomeTax = 0;
+      if (taxableIncome <= 1949000) baseIncomeTax = taxableIncome * 0.05;
+      else if (taxableIncome <= 3299000) baseIncomeTax = taxableIncome * 0.1 - 97500;
+      else if (taxableIncome <= 6949000) baseIncomeTax = taxableIncome * 0.2 - 427500;
+      else if (taxableIncome <= 8999000) baseIncomeTax = taxableIncome * 0.23 - 636000;
+      else if (taxableIncome <= 17999000) baseIncomeTax = taxableIncome * 0.33 - 1536000;
+      else baseIncomeTax = taxableIncome * 0.4 - 2796000;
+      const estimatedIncomeTax = Math.floor(baseIncomeTax * 1.021);
+
+      const residentTaxableIncome = taxableIncome + 50000 + (hasSpouseDeduction ? 50000 : 0);
+      const residentTaxCap = Math.min(97500, Math.floor(residentTaxableIncome * 0.05));
+      const annualTaxCap = Math.max(0, estimatedIncomeTax + residentTaxCap);
+
+      return { taxableIncome, estimatedIncomeTax, residentTaxCap, annualTaxCap };
+    }
+
+    function estimateAnnualNetIncome(profile) {
+      const grossIncome = Math.max(0, toSafeNum(profile.grossIncome, 0));
+      if (grossIncome <= 0) return 0;
+      const socialInsurance = grossIncome <= 8000000
+        ? Math.round(grossIncome * 0.15)
+        : Math.round(1200000 + (grossIncome - 8000000) * 0.1);
+      const taxCap = estimateTaxCapFromProfile(profile);
+      const residentTaxableIncome = taxCap.taxableIncome + 50000 + (profile.hasSpouseDeduction ? 50000 : 0);
+      const estimatedResidentTax = Math.max(0, Math.floor(residentTaxableIncome * 0.1) + 5000);
+      return Math.max(0, grossIncome - socialInsurance - taxCap.estimatedIncomeTax - estimatedResidentTax);
+    }
+
+    function calcMortgageTaxCredit2026({ loanPrincipal, annualRatePct, totalYears, exitYear, housingType, isChildRearing, taxProfiles, bonusRatioPct = 0 }) {
+      const safeYears = Math.max(1, Math.floor(toSafeNum(totalYears, 1)));
+      const taxRules2026 = {
+        long_life: { years: 13, limitGeneral: 45000000, limitChild: 50000000 },
+        zeh: { years: 13, limitGeneral: 35000000, limitChild: 45000000 },
+        energy_saving: { years: 13, limitGeneral: 30000000, limitChild: 40000000 },
+        used_eco: { years: 10, limitGeneral: 30000000, limitChild: 30000000 },
+        general_new: { years: 0, limitGeneral: 0, limitChild: 0 },
+      };
+      const rule = taxRules2026[housingType];
+      if (!rule || rule.years === 0) return { theoreticalTotal: 0, actualTotal: 0, shortfallTotal: 0 };
+
+      const borrowerCount = taxProfiles && taxProfiles.length > 1 ? 2 : 1;
+      const singleLimit = isChildRearing ? rule.limitChild : rule.limitGeneral;
+      const totalBorrowingLimit = singleLimit * borrowerCount;
+
+      const combinedAnnualTaxCap =
+        taxProfiles && taxProfiles.length > 0
+          ? taxProfiles.reduce((sum, p) => sum + estimateTaxCapFromProfile(p).annualTaxCap, 0)
+          : Infinity;
+
+      const effectiveYears = Math.min(rule.years, Math.max(1, toSafeNum(exitYear, safeYears)), safeYears);
+      let theoreticalTotal = 0;
+      let actualTotal = 0;
+
+      for (let year = 1; year <= effectiveYears; year++) {
+        const prog = calcProgressWithBonusAtYear(loanPrincipal, annualRatePct, safeYears, year, bonusRatioPct);
+        const eligibleBalance = Math.min(Math.max(0, prog.remainingBalance), totalBorrowingLimit);
+        const theoreticalCredit = Math.floor(eligibleBalance * 0.007);
+        const actualCredit = Math.min(theoreticalCredit, combinedAnnualTaxCap);
+
+        theoreticalTotal += theoreticalCredit;
+        actualTotal += actualCredit;
+      }
+
+      return { theoreticalTotal, actualTotal, shortfallTotal: theoreticalTotal - actualTotal };
+    }
+
+    function runComprehensiveSimulation(input) {
+      const {
+        bankId, desiredPrincipal, baseAppliedRate, danshinAddonRate = 0.0,
+        years = 35, isPairLoan = false, rollInitialCostIntoLoan = false,
+        exitYear = years, housingType = 'zeh', isChildRearing = true, taxProfiles,
+        bonusRatioPct = 0
+      } = input;
+
+      const safeYears = Math.max(1, Math.floor(toSafeNum(years, 35)));
+      const safeExitYear = Math.min(safeYears, Math.max(1, Math.floor(toSafeNum(exitYear, safeYears))));
+      const safeDesired = Math.max(0, toSafeNum(desiredPrincipal, 0));
+      const bank = BANK_PRESETS[bankId] || BANK_PRESETS.fukuokabank;
+      const guaranteeRateAdjusted = bank.guaranteeRate35y * (safeYears / 35);
+      const fixedAdminFee = isPairLoan ? bank.adminFeeGuarantee * 2 : bank.adminFeeGuarantee;
+
+      const evaluateAllPlansForAddon = (addon) => {
+        const effectiveBase = Math.max(0, toSafeNum(baseAppliedRate, 0) + toSafeNum(addon, 0));
+        const planDefs = [
+          { id: 'fee', name: '① 融資手数料型（2.2%）', rate: effectiveBase, varRate: bank.feeRate, fixedFee: 0, hasRefund: false },
+          { id: 'upfront', name: '② 保証料一括型（外枠）', rate: effectiveBase + bank.rateDiffUpfront, varRate: guaranteeRateAdjusted, fixedFee: fixedAdminFee, hasRefund: true },
+          { id: 'included', name: '③ 保証料内包型（上乗せ）', rate: effectiveBase + bank.rateDiffIncluded, varRate: 0, fixedFee: fixedAdminFee, hasRefund: false },
+        ];
+
+        return planDefs.map((p) => {
+          const appliedRate = Number(p.rate.toFixed(3));
+          let loanPrincipal = safeDesired;
+          let cashOutlay = 0;
+          let initialVarCost = 0;
+
+          if (rollInitialCostIntoLoan && p.varRate < 1) {
+            loanPrincipal = Math.round((safeDesired + p.fixedFee) / (1 - p.varRate));
+            initialVarCost = Math.round(loanPrincipal * p.varRate);
+            cashOutlay = 0;
+          } else {
+            initialVarCost = Math.round(safeDesired * p.varRate);
+            cashOutlay = initialVarCost + p.fixedFee;
+          }
+
+          const evaluateAtYear = (t) => {
+            const prog = calcProgressWithBonusAtYear(loanPrincipal, appliedRate, safeYears, t, bonusRatioPct);
+            const refund = p.hasRefund ? calcGuaranteeRefund(initialVarCost, safeYears, t) : 0;
+            const tax = calcMortgageTaxCredit2026({
+              loanPrincipal, annualRatePct: appliedRate, totalYears: safeYears,
+              exitYear: t, housingType, isChildRearing, taxProfiles, bonusRatioPct
+            });
+            const grossFinanceCost = cashOutlay + prog.paidSoFar + prog.remainingBalance - safeDesired - refund;
+            const finalNetBurden = grossFinanceCost - tax.actualTotal;
+            return { prog, refund, tax, grossFinanceCost, finalNetBurden };
+          };
+
+          const atExit = evaluateAtYear(safeExitYear);
+          return {
+            planId: p.id, planName: p.name, appliedRate, loanPrincipal, cashOutlay,
+            monthlyPayment: atExit.prog.monthlyPayment,
+            bonusPayment: atExit.prog.bonusPayment,
+            annualPayment: atExit.prog.annualPayment,
+            remainingBalanceAtExit: atExit.prog.remainingBalance,
+            guaranteeRefundAtExit: atExit.refund,
+            grossFinanceCost: atExit.grossFinanceCost,
+            theoreticalTaxCredit: atExit.tax.theoreticalTotal,
+            actualTaxCredit: atExit.tax.actualTotal,
+            taxCreditShortfall: atExit.tax.shortfallTotal,
+            finalNetBurden: atExit.finalNetBurden,
+            evaluateAtYear,
+          };
+        });
+      };
+
+      const baselinePlans = evaluateAllPlansForAddon(0.0);
+      const selectedPlans = evaluateAllPlansForAddon(danshinAddonRate);
+
+      const plans = selectedPlans.map((sp, idx) => {
+        const bp = baselinePlans[idx];
+        return {
+          ...sp,
+          monthlyInsuranceCost: sp.monthlyPayment - bp.monthlyPayment,
+          totalInsuranceNetCost: sp.finalNetBurden - bp.finalNetBurden,
+        };
+      });
+
+      let upfrontBeatsFeeUntilYear = null;
+      let includedBeatsFeeUntilYear = null;
+      const feeEval = selectedPlans[0].evaluateAtYear;
+      const upfrontEval = selectedPlans[1].evaluateAtYear;
+      const includedEval = selectedPlans[2].evaluateAtYear;
+
+      const yearlyCurve = [];
+      for (let y = 1; y <= safeYears; y++) {
+        const fCost = feeEval(y).finalNetBurden;
+        const uCost = upfrontEval(y).finalNetBurden;
+        const iCost = includedEval(y).finalNetBurden;
+        if (uCost < fCost) upfrontBeatsFeeUntilYear = y;
+        if (iCost < fCost) includedBeatsFeeUntilYear = y;
+
+        const progY = calcProgressWithBonusAtYear(selectedPlans[0].loanPrincipal, selectedPlans[0].appliedRate, safeYears, y, bonusRatioPct);
+        const principalPaid = selectedPlans[0].loanPrincipal - progY.remainingBalance;
+        const interestPaid = Math.max(0, progY.paidSoFar - principalPaid);
+        yearlyCurve.push({
+          year: y,
+          feeNetBurden: fCost,
+          upfrontNetBurden: uCost,
+          includedNetBurden: iCost,
+          remainingBalance: progY.remainingBalance,
+          principalPaid,
+          interestPaid,
+        });
+      }
+
+      const taxAdvice = [];
+      const primaryPlan = plans[0];
+      if (housingType === 'general_new') {
+        taxAdvice.push('一般の新築住宅（省エネ基準非適合）は2026年入居の住宅ローン控除対象外です。省エネ適合住宅を選ぶと控除対象になります。');
+      } else if (primaryPlan.taxCreditShortfall > 0) {
+        taxAdvice.push(`納税額の上限により、期間合計で約${Math.round(primaryPlan.taxCreditShortfall / 10000)}万円の控除取りこぼしが発生します。共働きならペアローンで控除枠を分けると還付額を増やせる場合があります。`);
+      } else if (primaryPlan.actualTaxCredit > 0) {
+        taxAdvice.push(`住宅ローン控除の枠を最大限活用でき、累計で約${Math.round(primaryPlan.actualTaxCredit / 10000)}万円の還付が見込めます。`);
+      }
+
+      return { plans, breakeven: { upfrontBeatsFeeUntilYear, includedBeatsFeeUntilYear }, taxAdvice, yearlyCurve };
+    }
+
+    function calculateComfortableBorrowing(input) {
+      const {
+        taxProfiles, appliedRate, years = 35, propertyCategory = 'mansion',
+        monthlyCondoFee = 25000, monthlyParkingFee = 15000, annualPropertyTax = 132000,
+        monthlyDetachedReserve = 10000, carCount = 1, monthlyCarMaintenancePerCar = 25000,
+        existingMonthlyDebt = 0, rateStressBuffer = 0.0, downPayment = 0
+      } = input;
+
+      const safeYears = Math.max(1, Math.floor(toSafeNum(years, 35)));
+      const householdAnnualGross = taxProfiles.reduce((sum, p) => sum + Math.max(0, toSafeNum(p.grossIncome, 0)), 0);
+      const householdAnnualNet = taxProfiles.reduce((sum, p) => sum + estimateAnnualNetIncome(p), 0);
+      const householdMonthlyNet = Math.round(householdAnnualNet / 12);
+
+      const monthlyPropertyTax = Math.round(annualPropertyTax / 12);
+      const housingFixedCost = propertyCategory === 'mansion'
+        ? monthlyCondoFee + monthlyParkingFee + monthlyPropertyTax
+        : monthlyDetachedReserve + monthlyPropertyTax;
+
+      const carMaintenanceCost = carCount * monthlyCarMaintenancePerCar;
+      const totalFixedDeduction = housingFixedCost + carMaintenanceCost + existingMonthlyDebt;
+      const evaluationRate = Math.max(0, toSafeNum(appliedRate, 0) + rateStressBuffer);
+
+      const buildTier = (ratioLabel, targetRatio) => {
+        const grossHousingAndCarBudget = Math.round(householdMonthlyNet * targetRatio);
+        const availableForMortgageMonthly = Math.max(0, grossHousingAndCarBudget - totalFixedDeduction);
+        const rawPrincipal = calcMaxPrincipal(availableForMortgageMonthly * 12, evaluationRate, safeYears);
+        const comfortableBorrowing = Math.floor(rawPrincipal / 10000) * 10000;
+        return {
+          ratioLabel, targetRatio, grossHousingAndCarBudget, availableForMortgageMonthly,
+          comfortableBorrowing, recommendedPropertyPrice: comfortableBorrowing + downPayment
+        };
+      };
+
+      return {
+        householdAnnualGross, householdAnnualNet, householdMonthlyNet,
+        monthlyRunningCosts: { housingFixedCost, carMaintenanceCost, existingDebtCost: existingMonthlyDebt, totalFixedDeduction },
+        conservativePlan: buildTier('堅実プラン（手取り20%）', 0.20),
+        standardPlan: buildTier('標準適正プラン（手取り25%）', 0.25),
+      };
+    }
+
+    function runInterestRateStressTest(input) {
+      const {
+        loanPrincipal, initialAppliedRate, years = 35, taxProfiles,
+        monthlyFixedDeduction = 0, shockYears = [5, 10], rateHikes = [0.5, 1.0, 1.5],
+        bonusRatioPct = 0
+      } = input;
+
+      const safeYears = Math.max(1, Math.floor(toSafeNum(years, 35)));
+      const householdAnnualNet = taxProfiles.reduce((sum, p) => sum + estimateAnnualNetIncome(p), 0);
+      const householdMonthlyNet = Math.max(1, Math.round(householdAnnualNet / 12));
+
+      const initialProg = calcProgressWithBonusAtYear(loanPrincipal, initialAppliedRate, safeYears, 0, bonusRatioPct);
+      const initialMonthlyEquivalent = Math.round(initialProg.annualPayment / 12);
+      const initialTotalOutflow = initialMonthlyEquivalent + monthlyFixedDeduction;
+      const initialNetIncomeRatioPct = Number(((initialTotalOutflow / householdMonthlyNet) * 100).toFixed(1));
+
+      const scenarios = [];
+      for (const shockYear of shockYears) {
+        if (shockYear >= safeYears) continue;
+        const progressAtShock = calcProgressWithBonusAtYear(loanPrincipal, initialAppliedRate, safeYears, shockYear, bonusRatioPct);
+        const remainingBalance = progressAtShock.remainingBalance;
+        const remainingYears = Math.max(1, safeYears - shockYear);
+
+        for (const hike of rateHikes) {
+          const newAppliedRate = Number((Math.max(0, toSafeNum(initialAppliedRate, 0)) + hike).toFixed(3));
+          const afterShockProg = calcProgressWithBonusAtYear(remainingBalance, newAppliedRate, remainingYears, 0, bonusRatioPct);
+          const newMonthlyEquivalent = Math.round(afterShockProg.annualPayment / 12);
+          const monthlyIncrease = Math.max(0, newMonthlyEquivalent - initialMonthlyEquivalent);
+
+          const totalMonthlyHousingAndCar = newMonthlyEquivalent + monthlyFixedDeduction;
+          const netIncomeRatioPct = Number(((totalMonthlyHousingAndCar / householdMonthlyNet) * 100).toFixed(1));
+
+          let safetyLevel = 'safe';
+          let statusLabel = '安全圏（25%以内）';
+          if (netIncomeRatioPct > 30.0) { safetyLevel = 'danger'; statusLabel = '危険圏（30%超）'; }
+          else if (netIncomeRatioPct > 25.0) { safetyLevel = 'caution'; statusLabel = '注意圏（25〜30%）'; }
+
+          const maxSustainablePrincipal = calcMaxPrincipal(initialProg.annualPayment, newAppliedRate, remainingYears);
+          const requiredPrepaymentToKeepInitial = Math.max(0, Math.ceil((remainingBalance - maxSustainablePrincipal) / 10000) * 10000);
+
+          scenarios.push({
+            shockYear, rateHike: hike, newAppliedRate, remainingBalanceAtShock: remainingBalance,
+            initialMonthlyPayment: initialProg.monthlyPayment,
+            newMonthlyPayment: afterShockProg.monthlyPayment,
+            newBonusPayment: afterShockProg.bonusPayment,
+            monthlyIncrease,
+            totalMonthlyHousingAndCar, netIncomeRatioPct, safetyLevel, statusLabel,
+            requiredPrepaymentToKeepInitial
+          });
+        }
+      }
+
+      const benchmark = scenarios.find(s => s.shockYear === 5 && s.rateHike === 1.0) || scenarios[0];
+      let summaryAdvice = '';
+      if (benchmark) {
+        if (benchmark.safetyLevel === 'safe') {
+          summaryAdvice = `5年後に金利が+1.0%上昇しても、維持費込みの手取り比率は${benchmark.netIncomeRatioPct}%（安全圏）に収まります。変動金利でも十分に耐えられるバランスです。`;
+        } else if (benchmark.safetyLevel === 'caution') {
+          summaryAdvice = `5年後に金利が+1.0%上昇すると月換算+${benchmark.monthlyIncrease.toLocaleString()}円増え、手取り比率が${benchmark.netIncomeRatioPct}%（注意圏）になります。最初の5年間で繰上返済用貯蓄を作っておくと安心です。`;
+        } else {
+          summaryAdvice = `5年後に金利が+1.0%上昇すると手取り比率が${benchmark.netIncomeRatioPct}%（危険圏）に達し家計を圧迫します。借入額を抑えるか、5年後に約${Math.round(benchmark.requiredPrepaymentToKeepInitial / 10000)}万円の繰上返済資金の確保、または固定金利との比較をおすすめします。`;
+        }
+      } else {
+        summaryAdvice = `返済期間が${safeYears}年のため、短期完済プランとして金利上昇リスクは限定的です。`;
+      }
+
+      return { householdMonthlyNet, initialMonthlyPayment: initialProg.monthlyPayment, initialNetIncomeRatioPct, scenarios, summaryAdvice };
+    }
+
+    function simulatePrepayment({ loanPrincipal, annualRatePct, years, prepayYear, prepayAmount }) {
+      const safeYears = Math.max(2, Math.floor(toSafeNum(years, 35)));
+      const safeYear = Math.min(Math.max(1, Math.floor(toSafeNum(prepayYear, 10))), safeYears - 1);
+      const progBefore = calcProgressWithBonusAtYear(loanPrincipal, annualRatePct, safeYears, safeYear, 0);
+      const balanceBefore = progBefore.remainingBalance;
+      const actualPrepay = Math.min(Math.max(0, toSafeNum(prepayAmount, 0)), Math.max(0, balanceBefore - 100000));
+      const balanceAfter = balanceBefore - actualPrepay;
+      const remainingMonths = Math.max(1, (safeYears - safeYear) * 12);
+      const r = Math.max(0, toSafeNum(annualRatePct, 0)) / 100 / 12;
+      const monthlyPayment = Math.max(1, progBefore.monthlyPayment);
+
+      const normalRemainingTotal = monthlyPayment * remainingMonths;
+
+      let shortenedMonths = remainingMonths;
+      if (balanceAfter <= 0) {
+        shortenedMonths = 0;
+      } else if (r === 0) {
+        shortenedMonths = Math.ceil(balanceAfter / monthlyPayment);
+      } else {
+        const ratio = (balanceAfter * r) / monthlyPayment;
+        if (ratio < 1) {
+          shortenedMonths = Math.ceil(-Math.log(1 - ratio) / Math.log(1 + r));
+        }
+      }
+      const savedMonths = Math.max(0, remainingMonths - shortenedMonths);
+      const periodShortTotalPaid = actualPrepay + monthlyPayment * shortenedMonths;
+      const periodShortInterestSaved = Math.max(0, Math.round(normalRemainingTotal - periodShortTotalPaid));
+
+      const reducedProg = calcProgressWithBonusAtYear(balanceAfter, annualRatePct, Math.max(1, safeYears - safeYear), 0, 0);
+      const newMonthlyPayment = reducedProg.monthlyPayment;
+      const monthlyReduction = Math.max(0, monthlyPayment - newMonthlyPayment);
+      const paymentReduceTotalPaid = actualPrepay + newMonthlyPayment * remainingMonths;
+      const paymentReduceInterestSaved = Math.max(0, Math.round(normalRemainingTotal - paymentReduceTotalPaid));
+
+      return {
+        safeYear,
+        balanceBefore,
+        actualPrepay,
+        balanceAfter,
+        savedYears: Math.floor(savedMonths / 12),
+        savedRemMonths: savedMonths % 12,
+        periodShortInterestSaved,
+        originalMonthly: monthlyPayment,
+        newMonthlyPayment,
+        monthlyReduction,
+        paymentReduceInterestSaved,
+      };
+    }
+
+    // ========================================================================
+    // 安全な数値入力コンポーネント（全角数字対応・途中空欄で絶対にクラッシュしない）
+    // ========================================================================
+
+    function normalizeDigits(str) {
+      return String(str).replace(/[０-９]/g, (s) => String.fromCharCode(s.charCodeAt(0) - 0xFEE0)).replace(/．/g, '.');
+    }
+
+    function SafeNumberInput({ value, onChange, min = 0, max = 999999, className = '', placeholder = '' }) {
+      const [draft, setDraft] = useState(String(value));
+
+      useEffect(() => {
+        setDraft(String(value));
+      }, [value]);
+
+      const handleChange = (e) => {
+        const normalized = normalizeDigits(e.target.value);
+        setDraft(normalized);
+        if (normalized.trim() === '' || normalized === '-') return;
+        const parsed = Number(normalized);
+        if (Number.isFinite(parsed) && parsed >= min && parsed <= max) {
+          onChange(parsed);
+        }
+      };
+
+      const handleBlur = () => {
+        const normalized = normalizeDigits(draft).trim();
+        const parsed = Number(normalized);
+        if (normalized === '' || !Number.isFinite(parsed)) {
+          const fallback = Math.max(min, Math.min(max, toSafeNum(value, min)));
+          setDraft(String(fallback));
+          onChange(fallback);
+        } else {
+          const clamped = Math.max(min, Math.min(max, parsed));
+          setDraft(String(clamped));
+          onChange(clamped);
+        }
+      };
+
+      const handleKeyDown = (e) => {
+        if (e.key === 'Enter') {
+          e.target.blur();
+        }
+      };
+
+      return (
+        <input
+          type="text"
+          inputMode="decimal"
+          placeholder={placeholder}
+          value={draft}
+          onChange={handleChange}
+          onBlur={handleBlur}
+          onKeyDown={handleKeyDown}
+          className={className}
+        />
+      );
+    }
+
+    // ========================================================================
+    // URLクエリパラメータ パース
+    // ========================================================================
+
+    const DEFAULT_STATE = {
+      customerName: '',
+      targetArea: 'fukuoka_city',
+      bankId: 'fukuokabank',
+      customRateStr: '',
+      mode: 'pair',
+      ageA: 32,
+      isCivilServant: false,
+      partnerEmployment: 'regular',
+      years: 35,
+      incomeA: 550,
+      otherDebtAMonthly: 0,
+      incomeB: 400,
+      otherDebtBMonthly: 0,
+      desiredPrincipalMan: 4000,
+      bonusRatioPct: 0,
+      danshinAddonRate: 0.00,
+      rollInitialCost: false,
+      exitYear: 35,
+      housingType: 'zeh',
+      isChildRearing: true,
+      hasSpouseDeduction: false,
+      propertyCategory: 'mansion',
+      monthlyCondoFee: 25000,
+      monthlyParkingFee: 15000,
+      carCount: 1,
+      downPaymentMan: 300,
+      propertyPriceMan: 4300,
+      cashSavingsMan: 600,
+      isUsedProperty: false,
+      currentRentYen: 110000,
+      prepayYear: 10,
+      prepayAmountMan: 300,
+      activeTab: 'compareAll',
+    };
+
+    function parseInitialStateFromUrl() {
+      if (typeof window === 'undefined') return DEFAULT_STATE;
+      try {
+        const params = new URLSearchParams(window.location.search);
+        if ([...params.keys()].length === 0) return DEFAULT_STATE;
+
+        const clamp = (val, min, max, fallback) => {
+          const num = Number(val);
+          if (!Number.isFinite(num)) return fallback;
+          return Math.min(max, Math.max(min, num));
+        };
+
+        const bankParam = params.get('bank');
+        const bankId = BANK_PRESETS[bankParam] ? bankParam : DEFAULT_STATE.bankId;
+        const areaParam = params.get('area');
+        const targetArea = ['fukuoka_city', 'chikushino_itoshima', 'other_kyushu'].includes(areaParam) ? areaParam : DEFAULT_STATE.targetArea;
+        const modeParam = params.get('mode');
+        const mode = ['single', 'pair', 'combine'].includes(modeParam) ? modeParam : DEFAULT_STATE.mode;
+        const empParam = params.get('emp');
+        const partnerEmployment = ['regular', 'contract', 'part'].includes(empParam) ? empParam : DEFAULT_STATE.partnerEmployment;
+        const housingParam = params.get('house');
+        const housingType = HOUSING_OPTIONS.some(h => h.id === housingParam) ? housingParam : DEFAULT_STATE.housingType;
+        const propParam = params.get('prop');
+        const propertyCategory = ['mansion', 'detached'].includes(propParam) ? propParam : DEFAULT_STATE.propertyCategory;
+        const tabParam = params.get('tab');
+        const validTabs = ['compareAll', 'funds', 'charts', 'plans', 'tax', 'stress', 'prepay'];
+        const activeTab = validTabs.includes(tabParam) ? tabParam : DEFAULT_STATE.activeTab;
+        const years = params.has('yrs') ? clamp(params.get('yrs'), 1, 52, DEFAULT_STATE.years) : DEFAULT_STATE.years;
+        const exitYear = params.has('exit') ? clamp(params.get('exit'), 1, years, years) : years;
+
+        return {
+          customerName: params.get('name') || '',
+          targetArea,
+          bankId,
+          customRateStr: params.get('crate') || '',
+          mode,
+          ageA: params.has('age') ? clamp(params.get('age'), 18, 75, DEFAULT_STATE.ageA) : DEFAULT_STATE.ageA,
+          isCivilServant: params.get('gov') === '1',
+          partnerEmployment,
+          years,
+          incomeA: params.has('incA') ? clamp(params.get('incA'), 0, 10000, DEFAULT_STATE.incomeA) : DEFAULT_STATE.incomeA,
+          otherDebtAMonthly: params.has('debtA') ? clamp(params.get('debtA'), 0, 100, DEFAULT_STATE.otherDebtAMonthly) : DEFAULT_STATE.otherDebtAMonthly,
+          incomeB: params.has('incB') ? clamp(params.get('incB'), 0, 10000, DEFAULT_STATE.incomeB) : DEFAULT_STATE.incomeB,
+          otherDebtBMonthly: params.has('debtB') ? clamp(params.get('debtB'), 0, 100, DEFAULT_STATE.otherDebtBMonthly) : DEFAULT_STATE.otherDebtBMonthly,
+          desiredPrincipalMan: params.has('loan') ? clamp(params.get('loan'), 100, 30000, DEFAULT_STATE.desiredPrincipalMan) : DEFAULT_STATE.desiredPrincipalMan,
+          bonusRatioPct: params.has('bonus') ? clamp(params.get('bonus'), 0, 50, DEFAULT_STATE.bonusRatioPct) : DEFAULT_STATE.bonusRatioPct,
+          danshinAddonRate: params.has('danshin') ? clamp(params.get('danshin'), 0, 0.5, DEFAULT_STATE.danshinAddonRate) : DEFAULT_STATE.danshinAddonRate,
+          rollInitialCost: params.get('roll') === '1',
+          exitYear,
+          housingType,
+          isChildRearing: params.has('child') ? params.get('child') === '1' : DEFAULT_STATE.isChildRearing,
+          hasSpouseDeduction: params.get('spouse') === '1',
+          propertyCategory,
+          monthlyCondoFee: params.has('condo') ? clamp(params.get('condo'), 0, 200000, DEFAULT_STATE.monthlyCondoFee) : DEFAULT_STATE.monthlyCondoFee,
+          monthlyParkingFee: params.has('park') ? clamp(params.get('park'), 0, 200000, DEFAULT_STATE.monthlyParkingFee) : DEFAULT_STATE.monthlyParkingFee,
+          carCount: params.has('cars') ? clamp(params.get('cars'), 0, 5, DEFAULT_STATE.carCount) : DEFAULT_STATE.carCount,
+          downPaymentMan: params.has('down') ? clamp(params.get('down'), 0, 20000, DEFAULT_STATE.downPaymentMan) : DEFAULT_STATE.downPaymentMan,
+          propertyPriceMan: params.has('price') ? clamp(params.get('price'), 500, 50000, DEFAULT_STATE.propertyPriceMan) : DEFAULT_STATE.propertyPriceMan,
+          cashSavingsMan: params.has('cash') ? clamp(params.get('cash'), 0, 50000, DEFAULT_STATE.cashSavingsMan) : DEFAULT_STATE.cashSavingsMan,
+          isUsedProperty: params.get('used') === '1',
+          currentRentYen: params.has('rent') ? clamp(params.get('rent'), 0, 1000000, DEFAULT_STATE.currentRentYen) : DEFAULT_STATE.currentRentYen,
+          prepayYear: params.has('py') ? clamp(params.get('py'), 1, 50, DEFAULT_STATE.prepayYear) : DEFAULT_STATE.prepayYear,
+          prepayAmountMan: params.has('pa') ? clamp(params.get('pa'), 50, 10000, DEFAULT_STATE.prepayAmountMan) : DEFAULT_STATE.prepayAmountMan,
+          activeTab,
+        };
+      } catch (e) {
+        return DEFAULT_STATE;
+      }
+    }
+
+    // ========================================================================
+    // UIヘルパー＆SVGチャートコンポーネント
+    // ========================================================================
+
+    function formatMan(yen) {
+      const safe = toSafeNum(yen, 0);
+      if (safe === 0) return '0万円';
+      const sign = safe < 0 ? '▲' : '';
+      return `${sign}${Math.round(Math.abs(safe) / 10000).toLocaleString()}万円`;
+    }
+
+    function formatYen(yen) {
+      const safe = toSafeNum(yen, 0);
+      const sign = safe < 0 ? '▲' : '';
+      return `${sign}${Math.abs(safe).toLocaleString()}円`;
+    }
+
+    function SimulationSvgCharts({ yearlyCurve, years }) {
+      if (!Array.isArray(yearlyCurve) || yearlyCurve.length === 0) return null;
+
+      const safeYears = Math.max(1, Math.floor(toSafeNum(years, yearlyCurve.length)));
+      const W = 560;
+      const H = 220;
+      const padL = 54;
+      const padR = 16;
+      const padT = 18;
+      const padB = 28;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+
+      const allCosts = yearlyCurve.flatMap(d => [d.feeNetBurden, d.upfrontNetBurden, d.includedNetBurden]);
+      const minCost = Math.min(0, ...allCosts);
+      const maxCost = Math.max(1000000, ...allCosts);
+      const costRange = Math.max(1, maxCost - minCost);
+
+      const getX = (y) => {
+        if (safeYears <= 1) return padL + plotW / 2;
+        return padL + ((y - 1) / (safeYears - 1)) * plotW;
+      };
+      const getCostY = (val) => padT + plotH - ((val - minCost) / costRange) * plotH;
+
+      const feePoints = yearlyCurve.map(d => `${getX(d.year)},${getCostY(d.feeNetBurden)}`).join(' ');
+      const upfrontPoints = yearlyCurve.map(d => `${getX(d.year)},${getCostY(d.upfrontNetBurden)}`).join(' ');
+      const includedPoints = yearlyCurve.map(d => `${getX(d.year)},${getCostY(d.includedNetBurden)}`).join(' ');
+      const zeroY = getCostY(0);
+
+      const firstItem = yearlyCurve[0];
+      const maxBal = Math.max(1000000, (firstItem?.remainingBalance || 0) + (firstItem?.principalPaid || 0));
+      const getBalY = (val) => padT + plotH - (val / maxBal) * plotH;
+      const balPoints = yearlyCurve.map(d => `${getX(d.year)},${getBalY(d.remainingBalance)}`).join(' ');
+      const balArea = `${padL},${padT + plotH} ${balPoints} ${getX(safeYears)},${padT + plotH}`;
+
+      const item10 = yearlyCurve[Math.min(9, yearlyCurve.length - 1)];
+      const item20 = yearlyCurve[Math.min(19, yearlyCurve.length - 1)];
+
+      return (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="border border-slate-200 rounded-xl p-3.5 bg-white">
+            <div className="text-xs font-bold text-slate-800 mb-1">① 経過年数ごとの「累積実質負担額」推移</div>
+            <div className="flex flex-wrap gap-3 text-[10px] mb-2">
+              <span className="flex items-center gap-1"><span className="w-3 h-0.5 bg-blue-600 inline-block"></span>融資手数料型(2.2%)</span>
+              <span className="flex items-center gap-1"><span className="w-3 h-0.5 bg-emerald-600 inline-block"></span>保証料一括型</span>
+              <span className="flex items-center gap-1"><span className="w-3 h-0.5 bg-amber-500 inline-block"></span>保証料内包型</span>
+            </div>
+            <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto overflow-visible">
+              <line x1={padL} y1={zeroY} x2={W - padR} y2={zeroY} stroke="#cbd5e1" strokeDasharray="3 3" />
+              <text x={padL - 6} y={zeroY + 3} textAnchor="end" fontSize="9" fill="#64748b">0万</text>
+              <text x={padL - 6} y={padT + 6} textAnchor="end" fontSize="9" fill="#64748b">{Math.round(maxCost / 10000)}万</text>
+              {minCost < 0 && (
+                <text x={padL - 6} y={padT + plotH} textAnchor="end" fontSize="9" fill="#10b981">▲{Math.round(Math.abs(minCost) / 10000)}万</text>
+              )}
+
+              {[1, 10, 20, safeYears].filter((v, i, a) => v <= safeYears && a.indexOf(v) === i).map(y => (
+                <text key={y} x={getX(y)} y={H - 8} textAnchor="middle" fontSize="9" fill="#64748b">{y}年</text>
+              ))}
+
+              <polyline fill="none" stroke="#f59e0b" strokeWidth="2.2" points={includedPoints} />
+              <polyline fill="none" stroke="#10b981" strokeWidth="2.2" points={upfrontPoints} />
+              <polyline fill="none" stroke="#2563eb" strokeWidth="2.5" points={feePoints} />
+            </svg>
+            <p className="text-[10px] text-slate-500 mt-1">※住宅ローン控除還付が利息・手数料を上回る最初の13年間はマイナス（実質プラス収支）になる場合があります。</p>
+          </div>
+
+          <div className="border border-slate-200 rounded-xl p-3.5 bg-white">
+            <div className="text-xs font-bold text-slate-800 mb-1">② ローン残債の推移（完済までの減り方）</div>
+            <div className="flex flex-wrap gap-3 text-[10px] mb-2">
+              <span className="flex items-center gap-1"><span className="w-3 h-2 bg-blue-100 border border-blue-500 inline-block"></span>年末ローン残高</span>
+            </div>
+            <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto overflow-visible">
+              <line x1={padL} y1={padT + plotH} x2={W - padR} y2={padT + plotH} stroke="#cbd5e1" />
+              <text x={padL - 6} y={padT + 6} textAnchor="end" fontSize="9" fill="#64748b">{Math.round(maxBal / 10000)}万</text>
+              <text x={padL - 6} y={padT + plotH / 2} textAnchor="end" fontSize="9" fill="#64748b">{Math.round(maxBal / 20000)}万</text>
+              <text x={padL - 6} y={padT + plotH} textAnchor="end" fontSize="9" fill="#64748b">0万</text>
+
+              {[1, 10, 20, safeYears].filter((v, i, a) => v <= safeYears && a.indexOf(v) === i).map(y => (
+                <text key={y} x={getX(y)} y={H - 8} textAnchor="middle" fontSize="9" fill="#64748b">{y}年</text>
+              ))}
+
+              <polygon fill="#dbeafe" opacity="0.7" points={balArea} />
+              <polyline fill="none" stroke="#2563eb" strokeWidth="2.5" points={balPoints} />
+            </svg>
+            <p className="text-[10px] text-slate-500 mt-1">
+              {item10 ? `${item10.year}年後残債：${formatMan(item10.remainingBalance)}` : ''}
+              {item20 && item20.year > 10 ? ` ／ ${item20.year}年後残債：${formatMan(item20.remainingBalance)}` : ''}
+            </p>
+          </div>
+        </div>
+      );
+    }
+
+    // ========================================================================
+    // メインアプリケーション
+    // ========================================================================
+
+    function App() {
+      const init = useMemo(() => parseInitialStateFromUrl(), []);
+      const captureRef = useRef(null);
+
+      // LINE等のアプリ内ブラウザ判定（iPhone対策）
+      const isInAppBrowser = useMemo(() => {
+        if (typeof navigator === 'undefined') return false;
+        const ua = navigator.userAgent || '';
+        return /Line|FBAN|FBAV|Instagram|Twitter/i.test(ua);
+      }, []);
+
+      // スマホ用メインビュー切り替え（'input' | 'banks' | 'detail'）
+      const [mobileSection, setMobileSection] = useState('input');
+
+      // localStorage プリセットスロット管理（モバイルSafariプライベートモード等でエラーにならないよう保護）
+      const [presetSlots, setPresetSlots] = useState(() => {
+        if (typeof window === 'undefined') return DEFAULT_PRESET_SLOTS;
+        try {
+          const raw = window.localStorage.getItem(LOCAL_STORAGE_KEY);
+          if (!raw) return DEFAULT_PRESET_SLOTS;
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length === 3) return parsed;
+        } catch (e) {}
+        return DEFAULT_PRESET_SLOTS;
+      });
+      const [slotNotice, setSlotNotice] = useState('');
+
+      useEffect(() => {
+        if (typeof window === 'undefined') return;
+        try {
+          window.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(presetSlots));
+        } catch (e) {}
+      }, [presetSlots]);
+
+      const [customerName, setCustomerName] = useState(init.customerName);
+      const [targetArea, setTargetArea] = useState(init.targetArea);
+      const [bankId, setBankId] = useState(init.bankId);
+      const [customRateStr, setCustomRateStr] = useState(init.customRateStr);
+      const [mode, setMode] = useState(init.mode);
+      const [ageA, setAgeA] = useState(init.ageA);
+      const [isCivilServant, setIsCivilServant] = useState(init.isCivilServant);
+      const [partnerEmployment, setPartnerEmployment] = useState(init.partnerEmployment);
+      const [years, setYears] = useState(init.years);
+
+      const [incomeA, setIncomeA] = useState(init.incomeA);
+      const [otherDebtAMonthly, setOtherDebtAMonthly] = useState(init.otherDebtAMonthly);
+      const [incomeB, setIncomeB] = useState(init.incomeB);
+      const [otherDebtBMonthly, setOtherDebtBMonthly] = useState(init.otherDebtBMonthly);
+
+      const [desiredPrincipalMan, setDesiredPrincipalMan] = useState(init.desiredPrincipalMan);
+      const [bonusRatioPct, setBonusRatioPct] = useState(init.bonusRatioPct);
+      const [danshinAddonRate, setDanshinAddonRate] = useState(init.danshinAddonRate);
+      const [rollInitialCost, setRollInitialCost] = useState(init.rollInitialCost);
+      const [exitYear, setExitYear] = useState(init.exitYear);
+
+      const [housingType, setHousingType] = useState(init.housingType);
+      const [isChildRearing, setIsChildRearing] = useState(init.isChildRearing);
+      const [hasSpouseDeduction, setHasSpouseDeduction] = useState(init.hasSpouseDeduction);
+
+      const [propertyCategory, setPropertyCategory] = useState(init.propertyCategory);
+      const [monthlyCondoFee, setMonthlyCondoFee] = useState(init.monthlyCondoFee);
+      const [monthlyParkingFee, setMonthlyParkingFee] = useState(init.monthlyParkingFee);
+      const [carCount, setCarCount] = useState(init.carCount);
+      const [downPaymentMan, setDownPaymentMan] = useState(init.downPaymentMan);
+
+      const [propertyPriceMan, setPropertyPriceMan] = useState(init.propertyPriceMan);
+      const [cashSavingsMan, setCashSavingsMan] = useState(init.cashSavingsMan);
+      const [isUsedProperty, setIsUsedProperty] = useState(init.isUsedProperty);
+      const [currentRentYen, setCurrentRentYen] = useState(init.currentRentYen);
+
+      const [prepayYear, setPrepayYear] = useState(init.prepayYear);
+      const [prepayAmountMan, setPrepayAmountMan] = useState(init.prepayAmountMan);
+
+      const [activeTab, setActiveTab] = useState(init.activeTab);
+      const [copiedToast, setCopiedToast] = useState(false);
+      const [savingImage, setSavingImage] = useState(false);
+
+      const applyStateSnapshot = useCallback((st) => {
+        if (!st) return;
+        setCustomerName(st.customerName ?? DEFAULT_STATE.customerName);
+        setTargetArea(st.targetArea ?? DEFAULT_STATE.targetArea);
+        setBankId(st.bankId && BANK_PRESETS[st.bankId] ? st.bankId : DEFAULT_STATE.bankId);
+        setCustomRateStr(st.customRateStr ?? DEFAULT_STATE.customRateStr);
+        setMode(st.mode ?? DEFAULT_STATE.mode);
+        setAgeA(st.ageA ?? DEFAULT_STATE.ageA);
+        setIsCivilServant(st.isCivilServant ?? DEFAULT_STATE.isCivilServant);
+        setPartnerEmployment(st.partnerEmployment ?? DEFAULT_STATE.partnerEmployment);
+        setYears(st.years ?? DEFAULT_STATE.years);
+        setIncomeA(st.incomeA ?? DEFAULT_STATE.incomeA);
+        setOtherDebtAMonthly(st.otherDebtAMonthly ?? DEFAULT_STATE.otherDebtAMonthly);
+        setIncomeB(st.incomeB ?? DEFAULT_STATE.incomeB);
+        setOtherDebtBMonthly(st.otherDebtBMonthly ?? DEFAULT_STATE.otherDebtBMonthly);
+        setDesiredPrincipalMan(st.desiredPrincipalMan ?? DEFAULT_STATE.desiredPrincipalMan);
+        setBonusRatioPct(st.bonusRatioPct ?? DEFAULT_STATE.bonusRatioPct);
+        setDanshinAddonRate(st.danshinAddonRate ?? DEFAULT_STATE.danshinAddonRate);
+        setRollInitialCost(st.rollInitialCost ?? DEFAULT_STATE.rollInitialCost);
+        setExitYear(st.exitYear ?? DEFAULT_STATE.exitYear);
+        setHousingType(st.housingType ?? DEFAULT_STATE.housingType);
+        setIsChildRearing(st.isChildRearing ?? DEFAULT_STATE.isChildRearing);
+        setHasSpouseDeduction(st.hasSpouseDeduction ?? DEFAULT_STATE.hasSpouseDeduction);
+        setPropertyCategory(st.propertyCategory ?? DEFAULT_STATE.propertyCategory);
+        setMonthlyCondoFee(st.monthlyCondoFee ?? DEFAULT_STATE.monthlyCondoFee);
+        setMonthlyParkingFee(st.monthlyParkingFee ?? DEFAULT_STATE.monthlyParkingFee);
+        setCarCount(st.carCount ?? DEFAULT_STATE.carCount);
+        setDownPaymentMan(st.downPaymentMan ?? DEFAULT_STATE.downPaymentMan);
+        setPropertyPriceMan(st.propertyPriceMan ?? DEFAULT_STATE.propertyPriceMan);
+        setCashSavingsMan(st.cashSavingsMan ?? DEFAULT_STATE.cashSavingsMan);
+        setIsUsedProperty(st.isUsedProperty ?? DEFAULT_STATE.isUsedProperty);
+        setCurrentRentYen(st.currentRentYen ?? DEFAULT_STATE.currentRentYen);
+        setPrepayYear(st.prepayYear ?? DEFAULT_STATE.prepayYear);
+        setPrepayAmountMan(st.prepayAmountMan ?? DEFAULT_STATE.prepayAmountMan);
+        if (st.activeTab) setActiveTab(st.activeTab);
+      }, []);
+
+      const getCurrentStateSnapshot = useCallback(() => ({
+        customerName, targetArea, bankId, customRateStr, mode, ageA, isCivilServant, partnerEmployment, years,
+        incomeA, otherDebtAMonthly, incomeB, otherDebtBMonthly,
+        desiredPrincipalMan, bonusRatioPct, danshinAddonRate, rollInitialCost,
+        exitYear, housingType, isChildRearing, hasSpouseDeduction,
+        propertyCategory, monthlyCondoFee, monthlyParkingFee, carCount, downPaymentMan,
+        propertyPriceMan, cashSavingsMan, isUsedProperty, currentRentYen,
+        prepayYear, prepayAmountMan, activeTab
+      }), [
+        customerName, targetArea, bankId, customRateStr, mode, ageA, isCivilServant, partnerEmployment, years,
+        incomeA, otherDebtAMonthly, incomeB, otherDebtBMonthly,
+        desiredPrincipalMan, bonusRatioPct, danshinAddonRate, rollInitialCost,
+        exitYear, housingType, isChildRearing, hasSpouseDeduction,
+        propertyCategory, monthlyCondoFee, monthlyParkingFee, carCount, downPaymentMan,
+        propertyPriceMan, cashSavingsMan, isUsedProperty, currentRentYen,
+        prepayYear, prepayAmountMan, activeTab
+      ]);
+
+      const showSlotMessage = (msg) => {
+        setSlotNotice(msg);
+        setTimeout(() => setSlotNotice(''), 2500);
+      };
+
+      const handleSaveToSlot = (slotIndex) => {
+        const snapshot = getCurrentStateSnapshot();
+        const titlePrefix = customerName ? `${customerName}様` : BANK_PRESETS[bankId]?.shortName;
+        setPresetSlots(prev => prev.map((s, idx) =>
+          idx === slotIndex
+            ? {
+                ...s,
+                savedAt: `${titlePrefix} / ${ageA}歳 / 年収${incomeA + (mode === 'single' ? 0 : incomeB)}万 / 借入${desiredPrincipalMan}万`,
+                data: snapshot,
+              }
+            : s
+        ));
+        showSlotMessage(`「${presetSlots[slotIndex].label}」に保存しました`);
+      };
+
+      const handleLoadFromSlot = (slotIndex) => {
+        const slot = presetSlots[slotIndex];
+        if (!slot || !slot.data) return;
+        applyStateSnapshot(slot.data);
+        showSlotMessage(`「${slot.label}」を呼び出しました`);
+      };
+
+      const handleClearSlot = (slotIndex) => {
+        setPresetSlots(prev => prev.map((s, idx) =>
+          idx === slotIndex ? { ...s, savedAt: null, data: null } : s
+        ));
+        showSlotMessage(`スロット${slotIndex + 1}をクリアしました`);
+      };
+
+      const handleRenameSlot = (slotIndex, newLabel) => {
+        setPresetSlots(prev => prev.map((s, idx) =>
+          idx === slotIndex ? { ...s, label: newLabel } : s
+        ));
+      };
+
+      const safeYears = Math.max(1, Math.min(52, Math.floor(toSafeNum(years, 35))));
+
+      useEffect(() => {
+        if (exitYear > safeYears) setExitYear(safeYears);
+        if (prepayYear >= safeYears) setPrepayYear(Math.max(1, safeYears - 1));
+      }, [safeYears]);
+
+      useEffect(() => {
+        if (mode !== 'single' && incomeB >= 150) {
+          setHasSpouseDeduction(false);
+        }
+      }, [mode, incomeB]);
+
+      // URLクエリパラメータ自動同期（file:// プロトコルやiOS制約でもエラーにならないようtry-catch保護）
+      useEffect(() => {
+        if (typeof window === 'undefined') return;
+        try {
+          const params = new URLSearchParams();
+          if (customerName) params.set('name', customerName);
+          params.set('area', targetArea);
+          params.set('bank', bankId);
+          if (customRateStr !== '') params.set('crate', customRateStr);
+          params.set('mode', mode);
+          params.set('age', String(ageA));
+          if (isCivilServant) params.set('gov', '1');
+          if (mode !== 'single') params.set('emp', partnerEmployment);
+          params.set('yrs', String(safeYears));
+          params.set('incA', String(incomeA));
+          if (otherDebtAMonthly > 0) params.set('debtA', String(otherDebtAMonthly));
+          if (mode !== 'single') {
+            params.set('incB', String(incomeB));
+            if (otherDebtBMonthly > 0) params.set('debtB', String(otherDebtBMonthly));
+          }
+          params.set('loan', String(desiredPrincipalMan));
+          if (bonusRatioPct > 0) params.set('bonus', String(bonusRatioPct));
+          params.set('danshin', String(danshinAddonRate));
+          if (rollInitialCost) params.set('roll', '1');
+          params.set('exit', String(exitYear));
+          params.set('house', housingType);
+          params.set('child', isChildRearing ? '1' : '0');
+          if (hasSpouseDeduction) params.set('spouse', '1');
+          params.set('prop', propertyCategory);
+          if (propertyCategory === 'mansion') {
+            params.set('condo', String(monthlyCondoFee));
+            params.set('park', String(monthlyParkingFee));
+          }
+          params.set('cars', String(carCount));
+          params.set('down', String(downPaymentMan));
+          params.set('price', String(propertyPriceMan));
+          params.set('cash', String(cashSavingsMan));
+          if (isUsedProperty) params.set('used', '1');
+          params.set('rent', String(currentRentYen));
+          params.set('py', String(prepayYear));
+          params.set('pa', String(prepayAmountMan));
+          params.set('tab', activeTab);
+
+          const newUrl = `${window.location.pathname}?${params.toString()}`;
+          window.history.replaceState(null, '', newUrl);
+        } catch (e) {}
+      }, [
+        customerName, targetArea, bankId, customRateStr, mode, ageA, isCivilServant, partnerEmployment, safeYears,
+        incomeA, otherDebtAMonthly, incomeB, otherDebtBMonthly, desiredPrincipalMan, bonusRatioPct,
+        danshinAddonRate, rollInitialCost, exitYear, housingType, isChildRearing, hasSpouseDeduction,
+        propertyCategory, monthlyCondoFee, monthlyParkingFee, carCount, downPaymentMan,
+        propertyPriceMan, cashSavingsMan, isUsedProperty, currentRentYen,
+        prepayYear, prepayAmountMan, activeTab
+      ]);
+
+      const handleCopyShareUrl = useCallback(async () => {
+        const url = window.location.href;
+        try {
+          await navigator.clipboard.writeText(url);
+          setCopiedToast(true);
+          setTimeout(() => setCopiedToast(false), 2500);
+        } catch (err) {
+          window.prompt('以下のURLをコピーして共有してください:', url);
+        }
+      }, []);
+
+      const handlePrintPdf = useCallback(() => {
+        window.print();
+      }, []);
+
+      const handleSaveAsImage = useCallback(async () => {
+        if (!captureRef.current || typeof html2canvas === 'undefined') {
+          alert('画像生成ライブラリの読み込み中です。ネット接続をご確認のうえ数秒後にもう一度お試しください。');
+          return;
+        }
+        setSavingImage(true);
+        try {
+          const canvas = await html2canvas(captureRef.current, {
+            scale: 2,
+            backgroundColor: '#f1f5f9',
+            useCORS: true,
+          });
+          const dataUrl = canvas.toDataURL('image/png');
+          const link = document.createElement('a');
+          const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+          const namePrefix = customerName ? `${customerName}様_` : '';
+          link.href = dataUrl;
+          link.download = `${namePrefix}住宅ローン比較表_${dateStr}.png`;
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+        } catch (e) {
+          alert('スマホのスクリーンショット機能（電源ボタン＋音量上ボタン同時押し）での保存が最も確実です。');
+        } finally {
+          setSavingImage(false);
+        }
+      }, [customerName]);
+
+      const handleResetDefaults = useCallback(() => {
+        applyStateSnapshot(DEFAULT_STATE);
+      }, [applyStateSnapshot]);
+
+      // --- リアルタイム計算 ---
+      const capacity = useMemo(() => {
+        return calculateBorrowingCapacity({
+          bankId,
+          mode,
+          ageA,
+          incomeA: incomeA * 10000,
+          otherDebtA: otherDebtAMonthly * 10000 * 12,
+          incomeB: incomeB * 10000,
+          otherDebtB: otherDebtBMonthly * 10000 * 12,
+          partnerEmployment,
+          isCivilServant,
+          targetArea,
+        });
+      }, [bankId, mode, ageA, incomeA, otherDebtAMonthly, incomeB, otherDebtBMonthly, partnerEmployment, isCivilServant, targetArea]);
+
+      const effectiveBaseRate = useMemo(() => {
+        const normalized = normalizeDigits(customRateStr).trim();
+        if (normalized !== '' && Number.isFinite(Number(normalized))) {
+          return Math.max(0, Number(normalized));
+        }
+        return capacity.appliedRate;
+      }, [customRateStr, capacity.appliedRate]);
+
+      const taxProfiles = useMemo(() => {
+        if (mode === 'single') return [{ grossIncome: incomeA * 10000, hasSpouseDeduction }];
+        if (mode === 'pair' && partnerEmployment !== 'part') {
+          return [
+            { grossIncome: incomeA * 10000, hasSpouseDeduction: false },
+            { grossIncome: incomeB * 10000, hasSpouseDeduction: false },
+          ];
+        }
+        return [{ grossIncome: incomeA * 10000, hasSpouseDeduction: incomeB <= 103 }];
+      }, [mode, partnerEmployment, incomeA, incomeB, hasSpouseDeduction]);
+
+      const comfortable = useMemo(() => {
+        const allProfiles = mode === 'single'
+          ? [{ grossIncome: incomeA * 10000, hasSpouseDeduction }]
+          : [
+              { grossIncome: incomeA * 10000, hasSpouseDeduction: mode === 'combine' && incomeB <= 103 },
+              { grossIncome: incomeB * 10000, hasSpouseDeduction: false },
+            ];
+
+        return calculateComfortableBorrowing({
+          taxProfiles: allProfiles,
+          appliedRate: effectiveBaseRate + (bankId === 'flat35' ? 0 : danshinAddonRate),
+          years: safeYears,
+          propertyCategory,
+          monthlyCondoFee,
+          monthlyParkingFee,
+          carCount,
+          existingMonthlyDebt: (otherDebtAMonthly + (mode === 'single' ? 0 : otherDebtBMonthly)) * 10000,
+          downPayment: downPaymentMan * 10000,
+        });
+      }, [mode, incomeA, incomeB, hasSpouseDeduction, effectiveBaseRate, bankId, danshinAddonRate, safeYears, propertyCategory, monthlyCondoFee, monthlyParkingFee, carCount, otherDebtAMonthly, otherDebtBMonthly, downPaymentMan]);
+
+      const comprehensive = useMemo(() => {
+        return runComprehensiveSimulation({
+          bankId,
+          desiredPrincipal: desiredPrincipalMan * 10000,
+          baseAppliedRate: effectiveBaseRate,
+          danshinAddonRate: bankId === 'flat35' ? 0 : danshinAddonRate,
+          years: safeYears,
+          isPairLoan: mode === 'pair',
+          rollInitialCostIntoLoan: rollInitialCost,
+          exitYear,
+          housingType,
+          isChildRearing,
+          taxProfiles,
+          bonusRatioPct,
+        });
+      }, [bankId, desiredPrincipalMan, effectiveBaseRate, danshinAddonRate, safeYears, mode, rollInitialCost, exitYear, housingType, isChildRearing, taxProfiles, bonusRatioPct]);
+
+      const allBanksComparison = useMemo(() => {
+        const allProfiles = mode === 'single'
+          ? [{ grossIncome: incomeA * 10000, hasSpouseDeduction }]
+          : [
+              { grossIncome: incomeA * 10000, hasSpouseDeduction: mode === 'combine' && incomeB <= 103 },
+              { grossIncome: incomeB * 10000, hasSpouseDeduction: false },
+            ];
+
+        const list = BANK_ORDER.map((bId) => {
+          const preset = BANK_PRESETS[bId];
+          const cap = calculateBorrowingCapacity({
+            bankId: bId,
+            mode,
+            ageA,
+            incomeA: incomeA * 10000,
+            otherDebtA: otherDebtAMonthly * 10000 * 12,
+            incomeB: incomeB * 10000,
+            otherDebtB: otherDebtBMonthly * 10000 * 12,
+            partnerEmployment,
+            isCivilServant,
+            targetArea,
+          });
+
+          const normalizedCustom = normalizeDigits(customRateStr).trim();
+          const baseR = (bId === bankId && normalizedCustom !== '' && Number.isFinite(Number(normalizedCustom)))
+            ? Math.max(0, Number(normalizedCustom))
+            : cap.appliedRate;
+          const effectiveAddon = bId === 'flat35' ? 0 : danshinAddonRate;
+
+          const bankEffectiveYears = Math.max(1, Math.min(safeYears, cap.maxBorrowingYears));
+
+          const comp = runComprehensiveSimulation({
+            bankId: bId,
+            desiredPrincipal: desiredPrincipalMan * 10000,
+            baseAppliedRate: baseR,
+            danshinAddonRate: effectiveAddon,
+            years: bankEffectiveYears,
+            isPairLoan: mode === 'pair',
+            rollInitialCostIntoLoan: rollInitialCost,
+            exitYear: Math.min(exitYear, bankEffectiveYears),
+            housingType,
+            isChildRearing,
+            taxProfiles,
+            bonusRatioPct,
+          });
+
+          const primaryPlan = comp.plans[0];
+
+          const stress = runInterestRateStressTest({
+            loanPrincipal: primaryPlan.loanPrincipal,
+            initialAppliedRate: primaryPlan.appliedRate,
+            years: bankEffectiveYears,
+            taxProfiles: allProfiles,
+            monthlyFixedDeduction: comfortable.monthlyRunningCosts.totalFixedDeduction,
+            shockYears: [5],
+            rateHikes: [1.0],
+            bonusRatioPct,
+          });
+
+          const isOverCapacity = cap.isAreaRestricted || (desiredPrincipalMan * 10000 > cap.maxBorrowing);
+          const isOverYears = safeYears > cap.maxBorrowingYears;
+          const capacityMargin = cap.maxBorrowing - desiredPrincipalMan * 10000;
+
+          return {
+            bankId: bId,
+            preset,
+            cap,
+            bankEffectiveYears,
+            primaryPlan,
+            effectiveAddon,
+            stress5y1pct: stress.scenarios[0],
+            isOverCapacity,
+            isOverYears,
+            capacityMargin,
+          };
+        });
+
+        const eligibleList = list.filter(x => !x.cap.isAreaRestricted);
+        const minNetBurden = eligibleList.length > 0 ? Math.min(...eligibleList.map(x => x.primaryPlan.finalNetBurden)) : Infinity;
+        const minMonthly = eligibleList.length > 0 ? Math.min(...eligibleList.map(x => x.primaryPlan.monthlyPayment)) : Infinity;
+        const maxCap = eligibleList.length > 0 ? Math.max(...eligibleList.map(x => x.cap.maxBorrowing)) : 0;
+
+        return list.map(item => ({
+          ...item,
+          isCheapestNet: !item.cap.isAreaRestricted && item.primaryPlan.finalNetBurden === minNetBurden,
+          isCheapestMonthly: !item.cap.isAreaRestricted && item.primaryPlan.monthlyPayment === minMonthly,
+          isHighestCapacity: !item.cap.isAreaRestricted && item.cap.maxBorrowing === maxCap && maxCap > 0,
+        }));
+      }, [bankId, customRateStr, mode, ageA, incomeA, otherDebtAMonthly, incomeB, otherDebtBMonthly, partnerEmployment, isCivilServant, targetArea, safeYears, danshinAddonRate, desiredPrincipalMan, rollInitialCost, exitYear, housingType, isChildRearing, taxProfiles, hasSpouseDeduction, comfortable.monthlyRunningCosts.totalFixedDeduction, bonusRatioPct]);
+
+      const stressTest = useMemo(() => {
+        const allProfiles = mode === 'single'
+          ? [{ grossIncome: incomeA * 10000, hasSpouseDeduction }]
+          : [
+              { grossIncome: incomeA * 10000, hasSpouseDeduction: mode === 'combine' && incomeB <= 103 },
+              { grossIncome: incomeB * 10000, hasSpouseDeduction: false },
+            ];
+
+        return runInterestRateStressTest({
+          loanPrincipal: comprehensive.plans[0].loanPrincipal,
+          initialAppliedRate: comprehensive.plans[0].appliedRate,
+          years: safeYears,
+          taxProfiles: allProfiles,
+          monthlyFixedDeduction: comfortable.monthlyRunningCosts.totalFixedDeduction,
+          shockYears: [5, 10],
+          rateHikes: [0.5, 1.0, 1.5],
+          bonusRatioPct,
+        });
+      }, [comprehensive.plans, safeYears, mode, incomeA, incomeB, hasSpouseDeduction, comfortable.monthlyRunningCosts.totalFixedDeduction, bonusRatioPct]);
+
+      const totalFundsAnalysis = useMemo(() => {
+        const priceYen = propertyPriceMan * 10000;
+        const savingsYen = cashSavingsMan * 10000;
+        const loanYen = desiredPrincipalMan * 10000;
+
+        const brokerageFee = isUsedProperty ? Math.round(priceYen * 0.033 + 66000) : 0;
+        const registryAndInsurance = Math.round(priceYen * 0.022 + 250000);
+        const bankFee = comprehensive.plans[0].cashOutlay;
+        const totalMiscCost = brokerageFee + registryAndInsurance + bankFee;
+
+        const totalProjectCost = priceYen + totalMiscCost;
+        const requiredCashOutlay = Math.max(0, totalProjectCost - loanYen);
+        const remainingCashAfterPurchase = savingsYen - requiredCashOutlay;
+
+        const monthlyLoanEq = Math.round(comprehensive.plans[0].annualPayment / 12);
+        const monthlyHousingRunning = comfortable.monthlyRunningCosts.housingFixedCost;
+        const monthlyTaxBenefitEq = Math.round(comprehensive.plans[0].actualTaxCredit / (13 * 12));
+        const netMonthlyHousingBurden = monthlyLoanEq + monthlyHousingRunning - monthlyTaxBenefitEq;
+        const diffVsRent = netMonthlyHousingBurden - currentRentYen;
+
+        return {
+          priceYen, savingsYen, loanYen, brokerageFee, registryAndInsurance, bankFee,
+          totalMiscCost, totalProjectCost, requiredCashOutlay, remainingCashAfterPurchase,
+          monthlyLoanEq, monthlyHousingRunning, monthlyTaxBenefitEq, netMonthlyHousingBurden, diffVsRent
+        };
+      }, [propertyPriceMan, cashSavingsMan, desiredPrincipalMan, isUsedProperty, comprehensive.plans, comfortable.monthlyRunningCosts.housingFixedCost, currentRentYen]);
+
+      const prepayResult = useMemo(() => {
+        return simulatePrepayment({
+          loanPrincipal: comprehensive.plans[0].loanPrincipal,
+          annualRatePct: comprehensive.plans[0].appliedRate,
+          years: safeYears,
+          prepayYear,
+          prepayAmount: prepayAmountMan * 10000,
+        });
+      }, [comprehensive.plans, safeYears, prepayYear, prepayAmountMan]);
+
+      const handleExportCsv = useCallback(() => {
+        const escapeCsv = (val) => {
+          const str = String(val ?? '');
+          if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+            return `"${str.replace(/"/g, '""')}"`;
+          }
+          return str;
+        };
+
+        const rows = [];
+        const modeLabel = mode === 'single' ? '単独ローン' : mode === 'pair' ? 'ペアローン' : '収入合算';
+        const houseLabel = HOUSING_OPTIONS.find(h => h.id === housingType)?.name || housingType;
+
+        rows.push(['【1. お客様プロフィール・資金計画サマリー】']);
+        if (customerName) rows.push(['お客様名', `${customerName} 様`]);
+        rows.push(['借入形態', modeLabel]);
+        rows.push(['申込時年齢', `${ageA}歳`]);
+        rows.push(['主債務者 額面年収（円）', incomeA * 10000]);
+        if (mode !== 'single') rows.push(['パートナー 額面年収（円）', incomeB * 10000]);
+        rows.push(['希望借入額（円）', desiredPrincipalMan * 10000]);
+        rows.push(['希望返済期間（年）', safeYears]);
+        rows.push(['住宅区分（2026年税制）', houseLabel]);
+        rows.push(['世帯手取り月収目安（円）', comfortable.householdMonthlyNet]);
+        rows.push(['標準適正借入額（手取り25%以内・円）', comfortable.standardPlan.comfortableBorrowing]);
+        rows.push(['堅実適正借入額（手取り20%以内・円）', comfortable.conservativePlan.comfortableBorrowing]);
+        rows.push([]);
+
+        rows.push(['【2. 全12金融機関・商品 一括比較表】']);
+        rows.push([
+          '略称', '金融機関・商品名', '審査金利(%)', '返済比率上限(%)', '審査年数/借入上限年数',
+          '審査上限（借入可能額・円）', '希望額判定', '実行金利(%)',
+          '毎月返済額(円)', 'ボーナス加算額(円/回)', '住宅ローン控除 還付累計(円)', '最終実質負担額(円)'
+        ]);
+
+        allBanksComparison.forEach((item) => {
+          rows.push([
+            item.preset.shortName,
+            item.preset.name,
+            item.cap.screeningRate,
+            Math.round(item.cap.dtiLimit * 100),
+            `審査${item.cap.screeningYears}年/上限${item.cap.maxBorrowingYears}年`,
+            item.cap.maxBorrowing,
+            item.cap.isAreaRestricted ? item.cap.areaRestrictionReason : item.isOverCapacity ? `上限オーバー(不足${Math.abs(item.capacityMargin)}円)` : `審査クリア(余裕+${item.capacityMargin}円)`,
+            item.primaryPlan.appliedRate,
+            item.primaryPlan.monthlyPayment,
+            item.primaryPlan.bonusPayment,
+            item.primaryPlan.actualTaxCredit,
+            item.primaryPlan.finalNetBurden,
+          ]);
+        });
+
+        const csvString = rows.map(r => r.map(escapeCsv).join(',')).join('\r\n');
+        const blob = new Blob(['\uFEFF' + csvString], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+        const prefix = customerName ? `${customerName}様_` : '';
+        link.href = url;
+        link.setAttribute('download', `${prefix}住宅ローン12行比較_${dateStr}.csv`);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+      }, [
+        customerName, mode, ageA, housingType, incomeA, incomeB, desiredPrincipalMan,
+        safeYears, comfortable, allBanksComparison
+      ]);
+
+      const cheapestNetBurden = Math.min(...comprehensive.plans.map(p => p.finalNetBurden));
+      const areaLabelMap = {
+        fukuoka_city: '福岡市内',
+        chikushino_itoshima: '筑紫野市・糸島市',
+        other_kyushu: 'その他九州エリア',
+      };
+
+      const passedBanksCount = allBanksComparison.filter(x => !x.isOverCapacity).length;
+
+      return (
+        <div className="min-h-screen pb-24 lg:pb-16">
+          {/* LINE等アプリ内ブラウザで開かれた際の案内バナー */}
+          {isInAppBrowser && (
+            <div className="bg-amber-500 text-slate-950 text-xs font-bold px-3 py-2 text-center no-print">
+              📱 LINE等のアプリ内ブラウザでは保存機能が制限される場合があります。右上のメニューから「Safari / Chromeで開く」をおすすめします。
+            </div>
+          )}
+
+          {/* ヘッダー */}
+          <header className="bg-slate-900 text-white py-3 px-4 shadow-md no-print sticky top-0 z-30">
+            <div className="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center md:justify-between gap-2">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="bg-blue-600 text-[11px] font-bold px-2 py-0.5 rounded">2026年12月基準</span>
+                  <h1 className="text-sm sm:text-lg font-bold tracking-tight">住宅ローン12行一括比較</h1>
+                </div>
+                <button
+                  onClick={handleResetDefaults}
+                  className="md:hidden text-slate-300 border border-slate-600 text-[11px] px-2 py-1 rounded"
+                >
+                  リセット
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 md:pb-0">
+                <button
+                  onClick={handlePrintPdf}
+                  className="shrink-0 flex items-center gap-1 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold px-2.5 py-1.5 rounded-lg transition cursor-pointer"
+                >
+                  <span>🖨️</span>
+                  <span>PDF/印刷</span>
+                </button>
+
+                <button
+                  onClick={handleSaveAsImage}
+                  disabled={savingImage}
+                  className="shrink-0 flex items-center gap-1 bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold px-2.5 py-1.5 rounded-lg transition cursor-pointer disabled:opacity-50"
+                >
+                  <span>🖼️</span>
+                  <span>{savingImage ? '生成中' : '画像保存'}</span>
+                </button>
+
+                <button
+                  onClick={handleCopyShareUrl}
+                  className="shrink-0 flex items-center gap-1 bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold px-2.5 py-1.5 rounded-lg transition cursor-pointer"
+                >
+                  <span>🔗</span>
+                  <span>{copiedToast ? '完了！' : 'URL共有'}</span>
+                </button>
+
+                <button
+                  onClick={handleExportCsv}
+                  className="shrink-0 flex items-center gap-1 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-2.5 py-1.5 rounded-lg transition cursor-pointer"
+                >
+                  <span>📥</span>
+                  <span>CSV</span>
+                </button>
+
+                <button
+                  onClick={handleResetDefaults}
+                  className="hidden md:inline-block shrink-0 text-slate-300 hover:text-white border border-slate-600 text-xs px-2.5 py-1.5 rounded-lg transition cursor-pointer"
+                >
+                  リセット
+                </button>
+              </div>
+            </div>
+          </header>
+
+          {/* 印刷専用タイトルヘッダー */}
+          <div className="hidden print-only max-w-7xl mx-auto px-4 pt-4 pb-2 border-b-2 border-slate-900">
+            <div className="flex justify-between items-end">
+              <div>
+                <div className="text-xs font-bold text-blue-700">福岡・九州エリア 住宅ローン・資金計画ご提案シート（2026年12月基準）</div>
+                <h1 className="text-xl font-extrabold text-slate-900 mt-0.5">
+                  {customerName ? `${customerName} 様 ` : ''}住宅ローン 12金融機関比較・返済計画書
+                </h1>
+              </div>
+              <div className="text-xs text-slate-500">作成日：{new Date().toLocaleDateString('ja-JP')}</div>
+            </div>
+          </div>
+
+          <main className="max-w-7xl mx-auto px-3 sm:px-4 pt-4 grid grid-cols-1 lg:grid-cols-12 gap-5">
+            {/* ==================== 左カラム：お客様情報入力フォーム（スマホでは「条件入力」選択時のみ表示） ==================== */}
+            <div className={`${mobileSection === 'input' ? 'block' : 'hidden'} lg:block lg:col-span-4 space-y-4 no-print`}>
+
+              {/* STEP 1：お客様個人情報＆ヒアリングシート */}
+              <section className="bg-white rounded-xl shadow-sm border-2 border-blue-600 p-4 space-y-3.5">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                  <h2 className="text-sm font-extrabold text-blue-900 flex items-center gap-1.5">
+                    <span className="w-5 h-5 rounded-full bg-blue-600 text-white text-xs flex items-center justify-center">1</span>
+                    お客様情報・借入条件入力
+                  </h2>
+                  <span className="text-[10px] font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded">手打ち・全角OK</span>
+                </div>
+
+                {/* お客様名 & 購入予定エリア */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">お客様名（提案書表記）</label>
+                    <input
+                      type="text"
+                      placeholder="例：山田 太郎"
+                      value={customerName}
+                      onChange={(e) => setCustomerName(e.target.value)}
+                      className="w-full border border-slate-300 rounded-lg px-2.5 py-2 font-semibold focus:outline-none focus:border-blue-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">物件購入エリア</label>
+                    <select
+                      value={targetArea}
+                      onChange={(e) => setTargetArea(e.target.value)}
+                      className="w-full border border-slate-300 rounded-lg px-2 py-2 font-semibold bg-white"
+                    >
+                      <option value="fukuoka_city">福岡市内（全行対象）</option>
+                      <option value="other_kyushu">福岡県内・九州（福岡市外）</option>
+                      <option value="chikushino_itoshima">筑紫野市・糸島市</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* 年齢 & 勤務先属性 */}
+                <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50 p-3 rounded-lg border border-slate-200">
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">ご年齢（申込時）</label>
+                    <div className="flex items-center gap-1.5">
+                      <SafeNumberInput
+                        min={18} max={75}
+                        value={ageA}
+                        onChange={setAgeA}
+                        className="w-20 border border-blue-300 bg-white rounded px-2 py-1.5 text-right font-extrabold text-blue-700"
+                      />
+                      <span className="font-bold text-slate-700">歳</span>
+                    </div>
+                  </div>
+                  <div className="flex flex-col justify-center">
+                    <label className="flex items-center gap-2 font-bold text-slate-800 cursor-pointer mt-3">
+                      <input
+                        type="checkbox"
+                        checked={isCivilServant}
+                        onChange={(e) => setIsCivilServant(e.target.checked)}
+                        className="w-4 h-4 rounded text-blue-600"
+                      />
+                      <span>公務員（優遇判定）</span>
+                    </label>
+                  </div>
+                </div>
+
+                {/* 借入形態タブ */}
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">借入形態</label>
+                  <div className="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-lg text-xs font-bold">
+                    {[
+                      { id: 'single', label: '単独ローン' },
+                      { id: 'pair', label: 'ペアローン' },
+                      { id: 'combine', label: '収入合算' },
+                    ].map((m) => (
+                      <button
+                        key={m.id}
+                        onClick={() => setMode(m.id)}
+                        className={`py-2 rounded-md transition cursor-pointer ${
+                          mode === m.id ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* ご本人様 年収 & 既存借入 */}
+                <div className="space-y-2 pt-1">
+                  <div className="flex justify-between items-center text-xs">
+                    <span className="font-bold text-slate-800">ご本人様 額面年収</span>
+                    <div className="flex items-center gap-1">
+                      <SafeNumberInput
+                        min={0} max={10000}
+                        value={incomeA}
+                        onChange={setIncomeA}
+                        className="w-24 border border-blue-400 bg-blue-50/40 rounded px-2 py-1.5 text-right font-extrabold text-blue-700"
+                      />
+                      <span className="font-bold text-slate-700">万円</span>
+                    </div>
+                  </div>
+                  <input
+                    type="range" min="200" max="1500" step="10"
+                    value={Math.min(1500, Math.max(200, incomeA))}
+                    onChange={(e) => setIncomeA(Number(e.target.value))}
+                    className="w-full"
+                  />
+                  <div className="flex justify-between items-center text-xs">
+                    <span className="text-slate-600">既存ローン（車・カード／※奨学金除く）</span>
+                    <div className="flex items-center gap-1">
+                      <SafeNumberInput
+                        min={0} max={100}
+                        value={otherDebtAMonthly}
+                        onChange={setOtherDebtAMonthly}
+                        className="w-20 border border-slate-300 rounded px-2 py-1 text-right font-semibold"
+                      />
+                      <span className="text-slate-500">万円/月</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 配偶者・パートナー情報 */}
+                {mode !== 'single' ? (
+                  <div className="space-y-2.5 pt-2.5 border-t border-slate-200 bg-blue-50/30 p-3 rounded-lg">
+                    <div className="flex justify-between items-center text-xs">
+                      <span className="font-bold text-slate-800">パートナー 額面年収</span>
+                      <div className="flex items-center gap-1">
+                        <SafeNumberInput
+                          min={0} max={10000}
+                          value={incomeB}
+                          onChange={setIncomeB}
+                          className="w-24 border border-blue-400 bg-white rounded px-2 py-1.5 text-right font-extrabold text-blue-700"
+                        />
+                        <span className="font-bold text-slate-700">万円</span>
+                      </div>
+                    </div>
+                    <input
+                      type="range" min="100" max="1200" step="10"
+                      value={Math.min(1200, Math.max(100, incomeB))}
+                      onChange={(e) => setIncomeB(Number(e.target.value))}
+                      className="w-full"
+                    />
+                    <div className="space-y-1 text-xs">
+                      <span className="text-slate-700 font-semibold block">パートナー雇用形態（合算ルール）</span>
+                      <select
+                        value={partnerEmployment}
+                        onChange={(e) => setPartnerEmployment(e.target.value)}
+                        className="w-full border border-slate-300 rounded px-2 py-1.5 font-semibold bg-white"
+                      >
+                        <option value="regular">正社員（100%合算）</option>
+                        <option value="contract">契約・派遣（50% / 宮銀満P100%）</option>
+                        <option value="part">パート・アルバイト（合算0%）</option>
+                      </select>
+                    </div>
+                    <div className="flex justify-between items-center text-xs">
+                      <span className="text-slate-600">パートナー既存ローン（※奨学金除く）</span>
+                      <div className="flex items-center gap-1">
+                        <SafeNumberInput
+                          min={0} max={100}
+                          value={otherDebtBMonthly}
+                          onChange={setOtherDebtBMonthly}
+                          className="w-20 border border-slate-300 rounded px-2 py-1 text-right font-semibold bg-white"
+                        />
+                        <span className="text-slate-500">万円/月</span>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer py-1">
+                    <input
+                      type="checkbox"
+                      checked={hasSpouseDeduction}
+                      onChange={(e) => setHasSpouseDeduction(e.target.checked)}
+                      className="w-4 h-4 rounded text-blue-600"
+                    />
+                    配偶者控除の対象配偶者がいる（扶養内）
+                  </label>
+                )}
+
+                {/* 希望借入額 & 希望返済期間 */}
+                <div className="pt-2.5 border-t border-slate-200 space-y-3">
+                  <div>
+                    <div className="flex justify-between items-center text-xs mb-1">
+                      <span className="font-bold text-slate-800">希望借入額</span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          onClick={() => setDesiredPrincipalMan(Math.round(comfortable.standardPlan.comfortableBorrowing / 10000))}
+                          className="text-[11px] bg-emerald-100 text-emerald-800 px-2 py-1 rounded font-bold hover:bg-emerald-200 cursor-pointer"
+                        >
+                          適正額セット
+                        </button>
+                        <SafeNumberInput
+                          min={100} max={30000}
+                          value={desiredPrincipalMan}
+                          onChange={setDesiredPrincipalMan}
+                          className="w-24 border border-blue-400 bg-blue-50/40 rounded px-2 py-1.5 text-right font-extrabold text-blue-700"
+                        />
+                        <span className="font-bold text-slate-700">万円</span>
+                      </div>
+                    </div>
+                    <input
+                      type="range" min="1000" max="10000" step="50"
+                      value={Math.min(10000, Math.max(1000, desiredPrincipalMan))}
+                      onChange={(e) => setDesiredPrincipalMan(Number(e.target.value))}
+                      className="w-full"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex justify-between items-center text-xs mb-1">
+                      <span className="font-bold text-slate-800">希望返済期間（最長52年）</span>
+                      <div className="flex items-center gap-1">
+                        <SafeNumberInput
+                          min={1} max={52}
+                          value={years}
+                          onChange={setYears}
+                          className="w-20 border border-blue-400 bg-blue-50/40 rounded px-2 py-1.5 text-right font-extrabold text-blue-700"
+                        />
+                        <span className="font-bold text-slate-700">年</span>
+                      </div>
+                    </div>
+                    <input
+                      type="range" min="10" max="50" step="1"
+                      value={Math.min(50, Math.max(10, safeYears))}
+                      onChange={(e) => setYears(Number(e.target.value))}
+                      className="w-full"
+                    />
+                  </div>
+                </div>
+
+                {/* スマホで入力完了後にすぐ比較結果へ飛ぶCTAボタン */}
+                <div className="lg:hidden pt-2">
+                  <button
+                    onClick={() => {
+                      setMobileSection('banks');
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    className="w-full bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-sm py-3 rounded-xl shadow-md flex items-center justify-center gap-2"
+                  >
+                    <span>12銀行の審査・返済額を比較する</span>
+                    <span>→</span>
+                  </button>
+                </div>
+              </section>
+
+              {/* STEP 2：詳細試算する銀行＆金利・ボーナス・団信 */}
+              <section className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-3">
+                <h2 className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+                  <span className="w-5 h-5 rounded-full bg-slate-700 text-white text-xs flex items-center justify-center">2</span>
+                  詳細試算する銀行・ボーナス・団信
+                </h2>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {BANK_ORDER.map((id) => {
+                    const b = BANK_PRESETS[id];
+                    const active = bankId === b.id;
+                    return (
+                      <button
+                        key={b.id}
+                        onClick={() => {
+                          setBankId(b.id);
+                          setCustomRateStr('');
+                        }}
+                        className={`text-left p-2 rounded-lg border transition cursor-pointer ${
+                          active
+                            ? 'border-blue-600 bg-blue-50 ring-1 ring-blue-600'
+                            : 'border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        <div className="text-xs font-extrabold text-slate-900 truncate">{b.shortName}</div>
+                        <div className="text-[10px] font-semibold text-blue-700">
+                          {b.premierAppliedRate.toFixed(3)}%
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="text-xs bg-slate-50 p-2.5 rounded border border-slate-200 flex items-center justify-between">
+                  <span className="font-semibold text-slate-700">金利の個別上書き（{capacity.shortName}）：</span>
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      placeholder={capacity.appliedRate.toFixed(3)}
+                      value={customRateStr}
+                      onChange={(e) => setCustomRateStr(normalizeDigits(e.target.value))}
+                      className="w-20 border border-slate-300 bg-white rounded px-2 py-1 text-right font-bold text-blue-700"
+                    />
+                    <span>%</span>
+                    {customRateStr !== '' && (
+                      <button
+                        onClick={() => setCustomRateStr('')}
+                        className="text-xs text-slate-500 underline ml-1 cursor-pointer"
+                      >
+                        戻す
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <div>
+                    <span className="text-slate-600 block mb-1">ボーナス返済割合</span>
+                    <div className="flex items-center gap-1">
+                      <SafeNumberInput
+                        min={0} max={50}
+                        value={bonusRatioPct}
+                        onChange={setBonusRatioPct}
+                        className="w-20 border border-slate-300 rounded px-2 py-1.5 text-right font-bold"
+                      />
+                      <span>%</span>
+                    </div>
+                  </div>
+                  <div>
+                    <span className="text-slate-600 block mb-1">団信特約</span>
+                    <select
+                      value={danshinAddonRate}
+                      onChange={(e) => setDanshinAddonRate(Number(e.target.value))}
+                      className="w-full border border-slate-300 rounded px-2 py-1.5 font-medium bg-white"
+                    >
+                      {DANSHIN_OPTIONS.map((d) => (
+                        <option key={d.id} value={d.addonRate}>{d.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer py-1">
+                  <input
+                    type="checkbox"
+                    checked={rollInitialCost}
+                    onChange={(e) => setRollInitialCost(e.target.checked)}
+                    className="w-4 h-4 rounded text-blue-600"
+                  />
+                  <span>初期費用（融資手数料等）をローンに上乗せ</span>
+                </label>
+              </section>
+
+              {/* STEP 3：物件種別・維持費・頭金 */}
+              <section className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-2.5">
+                <h2 className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+                  <span className="w-5 h-5 rounded-full bg-emerald-600 text-white text-xs flex items-center justify-center">3</span>
+                  物件種別・維持費・頭金（適正額算出）
+                </h2>
+
+                <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-lg text-xs font-bold">
+                  <button
+                    onClick={() => setPropertyCategory('mansion')}
+                    className={`py-1.5 rounded cursor-pointer ${propertyCategory === 'mansion' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-600'}`}
+                  >
+                    マンション
+                  </button>
+                  <button
+                    onClick={() => setPropertyCategory('detached')}
+                    className={`py-1.5 rounded cursor-pointer ${propertyCategory === 'detached' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-600'}`}
+                  >
+                    戸建て
+                  </button>
+                </div>
+
+                {propertyCategory === 'mansion' && (
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div>
+                      <span className="text-slate-600 block mb-0.5">管理費・修繕積立/月</span>
+                      <SafeNumberInput
+                        min={0} max={200000}
+                        value={monthlyCondoFee}
+                        onChange={setMonthlyCondoFee}
+                        className="w-full border border-slate-300 rounded px-2 py-1.5 font-semibold"
+                      />
+                    </div>
+                    <div>
+                      <span className="text-slate-600 block mb-0.5">駐車場代/月</span>
+                      <SafeNumberInput
+                        min={0} max={200000}
+                        value={monthlyParkingFee}
+                        onChange={setMonthlyParkingFee}
+                        className="w-full border border-slate-300 rounded px-2 py-1.5 font-semibold"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <div>
+                    <span className="text-slate-600 block mb-0.5">自動車の保有台数</span>
+                    <select
+                      value={carCount}
+                      onChange={(e) => setCarCount(Number(e.target.value))}
+                      className="w-full border border-slate-300 rounded px-2 py-1.5 font-semibold bg-white"
+                    >
+                      <option value={0}>0台（車なし）</option>
+                      <option value={1}>1台（月2.5万目安）</option>
+                      <option value={2}>2台（月5.0万目安）</option>
+                    </select>
+                  </div>
+                  <div>
+                    <span className="text-slate-600 block mb-0.5">頭金（自己資金・万円）</span>
+                    <SafeNumberInput
+                      min={0} max={20000}
+                      value={downPaymentMan}
+                      onChange={setDownPaymentMan}
+                      className="w-full border border-slate-300 rounded px-2 py-1.5 font-semibold"
+                    />
+                  </div>
+                </div>
+              </section>
+
+              {/* STEP 4：プラン保存スロット */}
+              <section className="bg-white rounded-xl shadow-sm border border-indigo-200 p-4 space-y-2">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-xs font-bold text-indigo-950 flex items-center gap-1">
+                    <span>💾</span>
+                    <span>お客様条件の保存スロット（最大3件）</span>
+                  </h2>
+                  {slotNotice && (
+                    <span className="text-[10px] font-bold bg-indigo-100 text-indigo-800 px-1.5 py-0.5 rounded">
+                      {slotNotice}
+                    </span>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  {presetSlots.map((slot, idx) => {
+                    const hasData = Boolean(slot.data);
+                    return (
+                      <div key={slot.id} className="p-2 rounded-lg border border-slate-200 bg-slate-50 text-xs">
+                        <div className="flex items-center justify-between gap-1">
+                          <input
+                            type="text"
+                            value={slot.label}
+                            onChange={(e) => handleRenameSlot(idx, e.target.value)}
+                            className="font-bold text-slate-800 bg-transparent border-b border-transparent hover:border-slate-300 focus:border-indigo-500 focus:bg-white px-1 text-xs flex-1 focus:outline-none"
+                          />
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              onClick={() => handleSaveToSlot(idx)}
+                              className="bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs px-2.5 py-1 rounded cursor-pointer"
+                            >
+                              保存
+                            </button>
+                            <button
+                              onClick={() => handleLoadFromSlot(idx)}
+                              disabled={!hasData}
+                              className={`font-bold text-xs px-2.5 py-1 rounded ${
+                                hasData ? 'bg-white border border-indigo-600 text-indigo-700 cursor-pointer' : 'bg-slate-100 text-slate-400 border border-slate-200'
+                              }`}
+                            >
+                              呼出
+                            </button>
+                            {hasData && (
+                              <button onClick={() => handleClearSlot(idx)} className="text-slate-400 hover:text-rose-600 px-1.5 py-1 cursor-pointer">×</button>
+                            )}
+                          </div>
+                        </div>
+                        {hasData && <div className="text-[10px] text-slate-500 mt-1 px-1">{slot.savedAt}</div>}
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            </div>
+
+            {/* ==================== 右カラム：お客様別 12銀行比較ダッシュボード ==================== */}
+            <div ref={captureRef} className={`${mobileSection !== 'input' ? 'block' : 'hidden'} lg:block lg:col-span-8 print-full space-y-4`}>
+              {/* お客様プロフィール要約バナー */}
+              <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="bg-slate-800 text-white text-[10px] font-bold px-2 py-0.5 rounded">お客様シミュレーション</span>
+                    <span className="text-xs text-slate-500">{areaLabelMap[targetArea]}</span>
+                  </div>
+                  <div className="mt-1 text-sm sm:text-base font-extrabold text-slate-900">
+                    {customerName ? `${customerName} 様` : 'お客様'}（{ageA}歳 ／ {mode === 'single' ? `単独 年収${incomeA.toLocaleString()}万円` : mode === 'pair' ? `ペア 合算${(incomeA + incomeB).toLocaleString()}万円` : `合算 ${incomeA.toLocaleString()}＋${incomeB.toLocaleString()}万円`}）
+                  </div>
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-xs bg-slate-50 px-3 py-2 rounded-lg border border-slate-200">
+                  <div>
+                    <span className="text-slate-500 block text-[10px]">希望借入額</span>
+                    <span className="font-extrabold text-blue-700 text-xs sm:text-sm">{desiredPrincipalMan.toLocaleString()}万円</span>
+                  </div>
+                  <div className="border-l border-slate-200 pl-2">
+                    <span className="text-slate-500 block text-[10px]">返済期間</span>
+                    <span className="font-extrabold text-slate-900 text-xs sm:text-sm">{safeYears}年</span>
+                  </div>
+                  <div className="border-l border-slate-200 pl-2">
+                    <span className="text-slate-500 block text-[10px]">手取り目安</span>
+                    <span className="font-extrabold text-emerald-700 text-xs sm:text-sm">{formatMan(comfortable.householdMonthlyNet)}/月</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* 上段：4枚サマリーカード */}
+              <div className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-3.5">
+                <div className="bg-white rounded-xl shadow-sm border-2 border-blue-600 p-3 flex flex-col justify-between">
+                  <div>
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[10px] font-bold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded truncate">{capacity.shortName} 上限</span>
+                      <span className="text-[10px] text-slate-500 shrink-0">審査{capacity.screeningRate}%</span>
+                    </div>
+                    <div className="mt-1.5 text-lg sm:text-2xl font-extrabold text-slate-900">
+                      {capacity.isAreaRestricted ? '対象外' : formatMan(capacity.maxBorrowing)}
+                    </div>
+                    <div className="text-[11px] text-slate-600 mt-0.5">
+                      実行：<span className="font-bold text-blue-700">{(effectiveBaseRate + (bankId === 'flat35' ? 0 : danshinAddonRate)).toFixed(3)}%</span>
+                    </div>
+                  </div>
+                  <div className="mt-1.5 pt-1.5 border-t border-slate-100 text-[10px] text-slate-500">
+                    上限{capacity.maxBorrowingYears}年 / 比率{(capacity.dtiLimit * 100).toFixed(0)}%
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-xl shadow-sm border-2 border-indigo-500 p-3 flex flex-col justify-between">
+                  <div>
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[10px] font-bold text-indigo-800 bg-indigo-50 px-1.5 py-0.5 rounded truncate">毎月返済額</span>
+                      <span className="text-[10px] text-slate-500 shrink-0">{safeYears}年</span>
+                    </div>
+                    <div className="mt-1.5 text-lg sm:text-2xl font-extrabold text-indigo-700">
+                      {comprehensive.plans[0].monthlyPayment.toLocaleString()}<span className="text-xs font-bold">円</span>
+                    </div>
+                    <div className="text-[11px] text-slate-600 mt-0.5 truncate">
+                      {bonusRatioPct > 0
+                        ? `賞与+${comprehensive.plans[0].bonusPayment.toLocaleString()}円`
+                        : 'ボーナス払いなし'}
+                    </div>
+                  </div>
+                  <div className="mt-1.5 pt-1.5 border-t border-slate-100 text-[10px] text-slate-500">
+                    年間：{formatMan(comprehensive.plans[0].annualPayment)}
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-xl shadow-sm border-2 border-emerald-500 p-3 flex flex-col justify-between">
+                  <div>
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 px-1.5 py-0.5 rounded truncate">標準適正(25%)</span>
+                    </div>
+                    <div className="mt-1.5 text-lg sm:text-2xl font-extrabold text-emerald-700">
+                      {formatMan(comfortable.standardPlan.comfortableBorrowing)}
+                    </div>
+                    <div className="text-[11px] text-slate-600 mt-0.5 truncate">
+                      物件目安：<span className="font-bold text-slate-900">{formatMan(comfortable.standardPlan.recommendedPropertyPrice)}</span>
+                    </div>
+                  </div>
+                  <div className="mt-1.5 pt-1.5 border-t border-slate-100 text-[10px] text-slate-500 truncate">
+                    維持費月{(comfortable.monthlyRunningCosts.totalFixedDeduction / 10000).toFixed(1)}万控除後
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-3 flex flex-col justify-between">
+                  <div>
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[10px] font-bold text-slate-700 bg-slate-100 px-1.5 py-0.5 rounded truncate">堅実適正(20%)</span>
+                    </div>
+                    <div className="mt-1.5 text-lg sm:text-2xl font-extrabold text-slate-800">
+                      {formatMan(comfortable.conservativePlan.comfortableBorrowing)}
+                    </div>
+                    <div className="text-[11px] text-slate-600 mt-0.5 truncate">
+                      物件目安：<span className="font-bold text-slate-900">{formatMan(comfortable.conservativePlan.recommendedPropertyPrice)}</span>
+                    </div>
+                  </div>
+                  <div className="mt-1.5 pt-1.5 border-t border-slate-100 text-[10px] text-slate-500 truncate">
+                    純枠：月{comfortable.conservativePlan.availableForMortgageMonthly.toLocaleString()}円
+                  </div>
+                </div>
+              </div>
+
+              {/* 選択銀行の備考・エリア注意事項 */}
+              {capacity.warnings.length > 0 && (
+                <div className={`border rounded-xl p-3 text-xs space-y-1 ${capacity.isAreaRestricted ? 'bg-rose-50 border-rose-200 text-rose-900' : 'bg-amber-50 border-amber-200 text-amber-900'}`}>
+                  {capacity.warnings.map((w, i) => (
+                    <div key={i} className="flex items-start gap-2">
+                      <span className="font-bold">●</span>
+                      <span>{w}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* タブ切り替えナビゲーション（横スクロール対応） */}
+              <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+                <div className="flex overflow-x-auto no-scrollbar border-b border-slate-200 bg-slate-50 text-xs font-bold no-print">
+                  {[
+                    { id: 'compareAll', label: '① 12銀行比較' },
+                    { id: 'funds', label: '② 資金計画・家賃' },
+                    { id: 'charts', label: '③ グラフ' },
+                    { id: 'plans', label: '④ 諸費用3プラン' },
+                    { id: 'tax', label: '⑤ 2026年税控除' },
+                    { id: 'stress', label: '⑥ 金利上昇' },
+                    { id: 'prepay', label: '⑦ 繰上返済' },
+                  ].map((t) => (
+                    <button
+                      key={t.id}
+                      onClick={() => setActiveTab(t.id)}
+                      className={`shrink-0 py-3 px-3.5 text-center border-b-2 transition cursor-pointer ${
+                        activeTab === t.id ? 'border-blue-600 text-blue-700 bg-white' : 'border-transparent text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="p-3.5 sm:p-5">
+                  {/* ==================== TAB 1: 全12行 一括比較（スマホはカード・PCは表） ==================== */}
+                  {activeTab === 'compareAll' && (
+                    <div className="space-y-3">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 bg-slate-50 p-2.5 rounded-lg border border-slate-200 text-xs">
+                        <div className="font-bold text-slate-800">
+                          審査クリア：<span className="text-emerald-700">{passedBanksCount}行</span> / 12行中（希望 {desiredPrincipalMan.toLocaleString()}万円）
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          ※タップで詳細試算銀行を切替
+                        </div>
+                      </div>
+
+                      {/* ★ スマホ専用：横スクロール不要の12銀行カードリスト */}
+                      <div className="md:hidden space-y-2.5">
+                        {allBanksComparison.map((item) => {
+                          const isSelected = item.bankId === bankId;
+                          const s = item.stress5y1pct;
+                          return (
+                            <div
+                              key={item.bankId}
+                              onClick={() => setBankId(item.bankId)}
+                              className={`p-3 rounded-xl border transition cursor-pointer ${
+                                item.cap.isAreaRestricted
+                                  ? 'bg-slate-100 border-slate-200 opacity-65'
+                                  : isSelected
+                                  ? 'bg-blue-50/70 border-blue-600 ring-1 ring-blue-600'
+                                  : 'bg-white border-slate-200'
+                              }`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div>
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="font-extrabold text-sm text-slate-900">{item.preset.shortName}</span>
+                                    <span className="text-[11px] text-slate-500">{item.preset.name}</span>
+                                  </div>
+                                  <div className="flex flex-wrap gap-1 mt-1">
+                                    {isSelected && <span className="text-[10px] bg-blue-600 text-white px-1.5 py-0.5 rounded font-bold">選択中</span>}
+                                    {item.isCheapestNet && <span className="text-[10px] bg-indigo-600 text-white px-1.5 py-0.5 rounded font-bold">実質最安</span>}
+                                    {item.isHighestCapacity && <span className="text-[10px] bg-emerald-600 text-white px-1.5 py-0.5 rounded font-bold">上限最大</span>}
+                                    {item.cap.isCappedByMultiple && <span className="text-[10px] bg-slate-200 text-slate-700 px-1.5 py-0.5 rounded">倍率上限</span>}
+                                  </div>
+                                </div>
+                                <div className="shrink-0 text-right">
+                                  {item.cap.isAreaRestricted ? (
+                                    <span className="inline-block bg-slate-200 text-slate-700 px-2 py-0.5 rounded font-bold text-[10px]">エリア対象外</span>
+                                  ) : item.isOverCapacity ? (
+                                    <span className="inline-block bg-rose-100 text-rose-800 px-2 py-0.5 rounded font-bold text-[11px]">
+                                      ▲{formatMan(Math.abs(item.capacityMargin))}
+                                    </span>
+                                  ) : (
+                                    <span className="inline-block bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded font-bold text-[11px]">
+                                      クリア +{formatMan(item.capacityMargin)}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="grid grid-cols-3 gap-2 mt-2.5 pt-2 border-t border-slate-100 text-xs">
+                                <div>
+                                  <span className="text-[10px] text-slate-500 block">審査上限</span>
+                                  <span className="font-extrabold text-slate-900">
+                                    {item.cap.isAreaRestricted ? '—' : formatMan(item.cap.maxBorrowing)}
+                                  </span>
+                                  <span className="block text-[9px] text-slate-400">上限{item.cap.maxBorrowingYears}年</span>
+                                </div>
+                                <div>
+                                  <span className="text-[10px] text-slate-500 block">実行金利</span>
+                                  <span className="font-extrabold text-blue-700">{item.primaryPlan.appliedRate.toFixed(3)}%</span>
+                                  <span className="block text-[9px] text-slate-400">
+                                    {item.preset.usePvCalc ? `審査${item.cap.screeningRate}%` : '倍率算出'}
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className="text-[10px] text-slate-500 block">毎月返済額</span>
+                                  <span className="font-extrabold text-slate-900">{item.primaryPlan.monthlyPayment.toLocaleString()}円</span>
+                                  {s && item.bankId !== 'flat35' && (
+                                    <span className="block text-[9px] text-slate-500">+1%時:手取り{s.netIncomeRatioPct}%</span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {/* ★ PC・タブレット用：横並び一括比較テーブル */}
+                      <div className="hidden md:block overflow-x-auto">
+                        <table className="w-full text-xs text-left border-collapse">
+                          <thead>
+                            <tr className="bg-slate-100 text-slate-800 border-b border-slate-200">
+                              <th className="p-2 min-w-[115px]">金融機関</th>
+                              <th className="p-2 min-w-[125px]">審査上限<span className="block text-[10px] font-normal text-slate-500">(審査金利/比率/年数)</span></th>
+                              <th className="p-2 min-w-[125px]">希望額({desiredPrincipalMan.toLocaleString()}万)判定</th>
+                              <th className="p-2 min-w-[85px]">実行金利<span className="block text-[10px] font-normal text-slate-500">(団信特約込)</span></th>
+                              <th className="p-2 min-w-[115px]">毎月返済額<span className="block text-[10px] font-normal text-slate-500">(ボーナス時加算)</span></th>
+                              <th className="p-2 min-w-[110px]">最終実質負担<span className="block text-[10px] font-normal text-slate-500">(控除還付差引後)</span></th>
+                              <th className="p-2 min-w-[110px]">5年後+1%上昇時<span className="block text-[10px] font-normal text-slate-500">(維持費込手取り比)</span></th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-200">
+                            {allBanksComparison.map((item) => {
+                              const isSelected = item.bankId === bankId;
+                              const s = item.stress5y1pct;
+                              const stressBadge =
+                                !s || s.safetyLevel === 'safe'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : s.safetyLevel === 'caution'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-rose-100 text-rose-800';
+
+                              return (
+                                <tr
+                                  key={item.bankId}
+                                  onClick={() => setBankId(item.bankId)}
+                                  className={`cursor-pointer transition ${
+                                    item.cap.isAreaRestricted
+                                      ? 'bg-slate-100/80 opacity-65'
+                                      : isSelected
+                                      ? 'bg-blue-50/90 font-medium'
+                                      : 'hover:bg-slate-50'
+                                  }`}
+                                >
+                                  <td className="p-2">
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="font-extrabold text-slate-900">{item.preset.shortName}</span>
+                                      {isSelected && <span className="text-[9px] bg-blue-600 text-white px-1 rounded">選択中</span>}
+                                    </div>
+                                    <div className="text-[10px] text-slate-500">{item.preset.name}</div>
+                                    <div className="flex flex-wrap gap-1 mt-0.5">
+                                      {item.isCheapestNet && (
+                                        <span className="text-[9px] bg-blue-600 text-white px-1.5 py-0.2 rounded font-bold">実質最安</span>
+                                      )}
+                                      {item.isHighestCapacity && (
+                                        <span className="text-[9px] bg-emerald-600 text-white px-1.5 py-0.2 rounded font-bold">上限最大</span>
+                                      )}
+                                      {item.cap.isCappedByMultiple && (
+                                        <span className="text-[9px] bg-slate-200 text-slate-700 px-1 py-0.2 rounded">倍率上限</span>
+                                      )}
+                                    </div>
+                                  </td>
+
+                                  <td className="p-2">
+                                    <div className="font-extrabold text-slate-900 text-sm">
+                                      {item.cap.isAreaRestricted ? '—' : formatMan(item.cap.maxBorrowing)}
+                                    </div>
+                                    <div className="text-[10px] text-slate-500">
+                                      {item.preset.usePvCalc ? `審査${item.cap.screeningRate}% / ${(item.cap.dtiLimit * 100).toFixed(0)}%` : '年収倍率算出'}
+                                      <span className="block text-[9px] text-slate-400">
+                                        審査{item.cap.screeningYears}年 / 上限{item.cap.maxBorrowingYears}年
+                                      </span>
+                                    </div>
+                                  </td>
+
+                                  <td className="p-2">
+                                    {item.cap.isAreaRestricted ? (
+                                      <span className="inline-block bg-slate-200 text-slate-700 px-2 py-0.5 rounded font-bold text-[10px]">
+                                        {item.cap.areaRestrictionReason}
+                                      </span>
+                                    ) : item.isOverCapacity ? (
+                                      <span className="inline-block bg-rose-100 text-rose-800 px-2 py-0.5 rounded font-bold text-[10px]">
+                                        オーバー ▲{formatMan(Math.abs(item.capacityMargin))}
+                                      </span>
+                                    ) : (
+                                      <span className="inline-block bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded font-bold text-[10px]">
+                                        クリア +{formatMan(item.capacityMargin)}
+                                      </span>
+                                    )}
+                                    {!item.cap.isAreaRestricted && item.isOverYears && (
+                                      <span className="block text-[9px] text-amber-700 font-bold mt-0.5">
+                                        ※借入年数上限は{item.cap.maxBorrowingYears}年
+                                      </span>
+                                    )}
+                                  </td>
+
+                                  <td className="p-2">
+                                    <div className="font-extrabold text-blue-700">{item.primaryPlan.appliedRate.toFixed(3)}%</div>
+                                    <div className="text-[10px] text-slate-500">
+                                      {item.bankId === 'flat35' ? '全期間固定' : item.cap.isPremierApplied ? '優遇適用' : '標準金利'}
+                                    </div>
+                                  </td>
+
+                                  <td className="p-2 font-bold text-slate-900">
+                                    <div>{item.primaryPlan.monthlyPayment.toLocaleString()}円</div>
+                                    {item.primaryPlan.bonusPayment > 0 && (
+                                      <div className="text-[10px] text-indigo-700 font-semibold">
+                                        +{item.primaryPlan.bonusPayment.toLocaleString()}円/回
+                                      </div>
+                                    )}
+                                    {item.isCheapestMonthly && (
+                                      <span className="block text-[9px] text-emerald-700 font-bold">● 毎月最安</span>
+                                    )}
+                                  </td>
+
+                                  <td className="p-2">
+                                    <div className={`font-extrabold ${item.isCheapestNet ? 'text-blue-700' : 'text-slate-900'}`}>
+                                      {formatMan(item.primaryPlan.finalNetBurden)}
+                                    </div>
+                                    <div className="text-[10px] text-emerald-700">
+                                      控除 ▲{formatMan(item.primaryPlan.actualTaxCredit)}
+                                    </div>
+                                  </td>
+
+                                  <td className="p-2">
+                                    {item.bankId === 'flat35' ? (
+                                      <span className="text-[10px] text-emerald-700 font-bold">変動なし</span>
+                                    ) : s ? (
+                                      <div>
+                                        <div className="font-semibold text-slate-800">{s.newMonthlyPayment.toLocaleString()}円</div>
+                                        <span className={`inline-block px-1.5 py-0.2 rounded text-[10px] font-bold ${stressBadge}`}>
+                                          手取り {s.netIncomeRatioPct}%
+                                        </span>
+                                      </div>
+                                    ) : (
+                                      <span className="text-[10px] text-slate-400">5年以内完済</span>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* ==================== TAB 2: 総資金計画・手元残現金・家賃比較 ==================== */}
+                  {activeTab === 'funds' && (
+                    <div className="space-y-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200 text-xs">
+                        <div>
+                          <label className="block font-bold text-slate-700 mb-1">物件価格（万円）</label>
+                          <SafeNumberInput
+                            min={500} max={50000}
+                            value={propertyPriceMan}
+                            onChange={setPropertyPriceMan}
+                            className="w-full border border-slate-300 rounded px-2 py-1.5 font-extrabold text-slate-900 bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-bold text-slate-700 mb-1">手持ち自己資金・貯蓄（万円）</label>
+                          <SafeNumberInput
+                            min={0} max={50000}
+                            value={cashSavingsMan}
+                            onChange={setCashSavingsMan}
+                            className="w-full border border-slate-300 rounded px-2 py-1.5 font-extrabold text-emerald-700 bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-bold text-slate-700 mb-1">現在の家賃（月額・円）</label>
+                          <SafeNumberInput
+                            min={0} max={1000000}
+                            value={currentRentYen}
+                            onChange={setCurrentRentYen}
+                            className="w-full border border-slate-300 rounded px-2 py-1.5 font-extrabold text-slate-900 bg-white"
+                          />
+                        </div>
+                        <div className="flex flex-col justify-center">
+                          <label className="flex items-center gap-2 font-bold text-slate-800 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={isUsedProperty}
+                              onChange={(e) => setIsUsedProperty(e.target.checked)}
+                              className="w-4 h-4 rounded text-blue-600"
+                            />
+                            仲介手数料あり（中古・土地等）
+                          </label>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div className="border border-slate-200 rounded-xl p-4 space-y-2.5 text-xs">
+                          <div className="font-bold text-sm text-slate-900 border-b border-slate-100 pb-2">
+                            ① 総資金計画＆手元に残る現金
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-600">物件本体価格</span>
+                            <span className="font-bold">{formatMan(totalFundsAnalysis.priceYen)}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-600">諸費用概算（登記・保険・銀行手数料{isUsedProperty ? '・仲介料' : ''}）</span>
+                            <span className="font-bold">{formatMan(totalFundsAnalysis.totalMiscCost)}</span>
+                          </div>
+                          <div className="flex justify-between border-t border-slate-100 pt-2 font-bold text-slate-900">
+                            <span>購入に必要な総資金</span>
+                            <span>{formatMan(totalFundsAnalysis.totalProjectCost)}</span>
+                          </div>
+                          <div className="flex justify-between text-blue-700 font-bold">
+                            <span>住宅ローン借入額（{capacity.shortName}）</span>
+                            <span>▲ {formatMan(totalFundsAnalysis.loanYen)}</span>
+                          </div>
+                          <div className="flex justify-between border-t border-slate-100 pt-2 font-bold">
+                            <span>契約時に必要な現金持ち出し</span>
+                            <span>{formatMan(totalFundsAnalysis.requiredCashOutlay)}</span>
+                          </div>
+                          <div className={`p-3 rounded-lg mt-2 flex justify-between items-center font-extrabold ${
+                            totalFundsAnalysis.remainingCashAfterPurchase >= 2000000
+                              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                              : 'bg-rose-50 text-rose-800 border border-rose-200'
+                          }`}>
+                            <span>購入後に手元に残る現金</span>
+                            <span className="text-base">{formatMan(totalFundsAnalysis.remainingCashAfterPurchase)}</span>
+                          </div>
+                        </div>
+
+                        <div className="border border-slate-200 rounded-xl p-4 space-y-2.5 text-xs">
+                          <div className="font-bold text-sm text-slate-900 border-b border-slate-100 pb-2">
+                            ② 現在の家賃（{currentRentYen.toLocaleString()}円/月）との比較
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-600">ローン返済額（ボーナス月平均込）</span>
+                            <span className="font-bold">{totalFundsAnalysis.monthlyLoanEq.toLocaleString()}円/月</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-600">管理費・修繕・駐車場・固定資産税目安</span>
+                            <span className="font-bold">+{totalFundsAnalysis.monthlyHousingRunning.toLocaleString()}円/月</span>
+                          </div>
+                          <div className="flex justify-between text-emerald-700 font-semibold">
+                            <span>住宅ローン控除の還付効果（13年平均月換算）</span>
+                            <span>▲{totalFundsAnalysis.monthlyTaxBenefitEq.toLocaleString()}円/月</span>
+                          </div>
+                          <div className="flex justify-between border-t border-slate-100 pt-2 font-extrabold text-slate-900 text-sm">
+                            <span>購入後の「実質」住居費負担</span>
+                            <span>{totalFundsAnalysis.netMonthlyHousingBurden.toLocaleString()}円/月</span>
+                          </div>
+                          <div className={`p-3 rounded-lg mt-2 flex justify-between items-center font-extrabold ${
+                            totalFundsAnalysis.diffVsRent <= 15000
+                              ? 'bg-blue-50 text-blue-900 border border-blue-200'
+                              : 'bg-amber-50 text-amber-900 border border-amber-200'
+                          }`}>
+                            <span>現在の家賃との差額</span>
+                            <span className="text-base">
+                              {totalFundsAnalysis.diffVsRent >= 0
+                                ? `+${totalFundsAnalysis.diffVsRent.toLocaleString()}円/月`
+                                : `▲${Math.abs(totalFundsAnalysis.diffVsRent).toLocaleString()}円/月`}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* ==================== TAB 3: 視覚化SVGチャート ==================== */}
+                  {activeTab === 'charts' && (
+                    <div className="space-y-4">
+                      <div className="text-xs text-slate-600 bg-slate-50 p-3 rounded-lg border border-slate-200">
+                        <strong>【{capacity.bankName} / 借入{desiredPrincipalMan.toLocaleString()}万円】</strong>の{safeYears}年間の実質負担額カーブと残債推移です。
+                      </div>
+                      <SimulationSvgCharts yearlyCurve={comprehensive.yearlyCurve} years={safeYears} />
+                    </div>
+                  )}
+
+                  {/* ==================== TAB 4: 諸費用3プラン＆損益分岐点 ==================== */}
+                  {activeTab === 'plans' && (
+                    <div className="space-y-4">
+                      <div className="bg-slate-50 rounded-lg p-3.5 border border-slate-200">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2">
+                          <div>
+                            <span className="text-xs font-bold text-slate-800">【{capacity.bankName}】完済（売却・借換え）想定年数：</span>
+                            <span className="text-sm font-extrabold text-blue-700 ml-1">
+                              {exitYear >= safeYears ? `${safeYears}年（満期）` : `${exitYear}年後`}
+                            </span>
+                          </div>
+                          <div className="flex gap-1.5 text-xs no-print">
+                            {[10, 13, 15, safeYears].filter((v, i, a) => v <= safeYears && a.indexOf(v) === i).map(y => (
+                              <button
+                                key={y}
+                                onClick={() => setExitYear(y)}
+                                className={`px-2.5 py-1 rounded border cursor-pointer ${exitYear === y ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-700 border-slate-300'}`}
+                              >
+                                {y === safeYears ? '満期' : `${y}年`}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <input
+                          type="range" min="1" max={safeYears} step="1"
+                          value={Math.min(safeYears, exitYear)}
+                          onChange={(e) => setExitYear(Number(e.target.value))}
+                          className="w-full no-print"
+                        />
+                        <div className="mt-2 text-xs text-slate-700 bg-white p-2.5 rounded border border-slate-200">
+                          <span className="font-bold text-blue-700">損益分岐点：</span>
+                          {comprehensive.breakeven.upfrontBeatsFeeUntilYear ? (
+                            <>
+                              <strong>{comprehensive.breakeven.upfrontBeatsFeeUntilYear}年以内</strong>に売却・借換えする場合は<strong>「② 保証料一括型」</strong>、
+                              <strong>{comprehensive.breakeven.upfrontBeatsFeeUntilYear + 1}年以上</strong>借りる場合は<strong>「① 融資手数料型（2.2%）」</strong>がお得です。
+                            </>
+                          ) : (
+                            <>全期間を通じて<strong>「① 融資手数料型（2.2%）」</strong>が最も実質負担を抑えられます。</>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-xs text-left border-collapse">
+                          <thead>
+                            <tr className="bg-slate-100 text-slate-700 border-b border-slate-200">
+                              <th className="p-2.5">比較項目</th>
+                              {comprehensive.plans.map((p) => {
+                                const isCheapest = p.finalNetBurden === cheapestNetBurden;
+                                return (
+                                  <th key={p.planId} className={`p-2.5 ${isCheapest ? 'bg-blue-50 text-blue-900' : ''}`}>
+                                    <div>{p.planName}</div>
+                                    {isCheapest && <span className="inline-block mt-0.5 text-[10px] bg-blue-600 text-white px-1.5 py-0.5 rounded">最安</span>}
+                                  </th>
+                                );
+                              })}
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-200">
+                            <tr>
+                              <td className="p-2.5 font-semibold text-slate-600">実行金利</td>
+                              {comprehensive.plans.map(p => (
+                                <td key={p.planId} className="p-2.5 font-bold">{p.appliedRate.toFixed(3)}%</td>
+                              ))}
+                            </tr>
+                            <tr>
+                              <td className="p-2.5 font-semibold text-slate-600">契約時現金持ち出し</td>
+                              {comprehensive.plans.map(p => (
+                                <td key={p.planId} className="p-2.5">{formatYen(p.cashOutlay)}</td>
+                              ))}
+                            </tr>
+                            <tr>
+                              <td className="p-2.5 font-semibold text-slate-600">毎月返済額</td>
+                              {comprehensive.plans.map(p => (
+                                <td key={p.planId} className="p-2.5 font-bold text-slate-900">
+                                  {p.monthlyPayment.toLocaleString()}円
+                                </td>
+                              ))}
+                            </tr>
+                            <tr>
+                              <td className="p-2.5 font-semibold text-slate-600">{Math.min(safeYears, exitYear)}年後返戻保証料</td>
+                              {comprehensive.plans.map(p => (
+                                <td key={p.planId} className="p-2.5 text-emerald-700 font-semibold">
+                                  {p.guaranteeRefundAtExit > 0 ? `▲ ${formatYen(p.guaranteeRefundAtExit)}` : '0円'}
+                                </td>
+                              ))}
+                            </tr>
+                            <tr>
+                              <td className="p-2.5 font-semibold text-slate-600">住宅ローン控除累計</td>
+                              {comprehensive.plans.map(p => (
+                                <td key={p.planId} className="p-2.5 text-emerald-700 font-semibold">
+                                  ▲ {formatMan(p.actualTaxCredit)}
+                                </td>
+                              ))}
+                            </tr>
+                            <tr className="bg-slate-50 font-bold">
+                              <td className="p-2.5 text-slate-800">最終実質負担額</td>
+                              {comprehensive.plans.map(p => {
+                                const isCheapest = p.finalNetBurden === cheapestNetBurden;
+                                return (
+                                  <td key={p.planId} className={`p-2.5 text-sm ${isCheapest ? 'text-blue-700 bg-blue-50/60' : 'text-slate-900'}`}>
+                                    {formatMan(p.finalNetBurden)}
+                                  </td>
+                                );
+                              })}
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* ==================== TAB 5: 2026年住宅ローン控除 ==================== */}
+                  {activeTab === 'tax' && (
+                    <div className="space-y-4">
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 bg-slate-50 p-3.5 rounded-lg border border-slate-200">
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">住宅区分（2026年入居税制）</label>
+                          <select
+                            value={housingType}
+                            onChange={(e) => setHousingType(e.target.value)}
+                            className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs font-semibold bg-white"
+                          >
+                            {HOUSING_OPTIONS.map(h => (
+                              <option key={h.id} value={h.id}>{h.name}</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="flex flex-col justify-center">
+                          <label className="flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={isChildRearing}
+                              onChange={(e) => setIsChildRearing(e.target.checked)}
+                              className="w-4 h-4 rounded text-blue-600"
+                            />
+                            子育て世帯・若者夫婦世帯（上限上乗せ）
+                          </label>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div className="border border-slate-200 rounded-lg p-3.5">
+                          <div className="text-xs text-slate-500">理論上の満額控除枠</div>
+                          <div className="text-xl font-extrabold text-slate-800 mt-1">
+                            {formatMan(comprehensive.plans[0].theoreticalTaxCredit)}
+                          </div>
+                        </div>
+                        <div className="border border-emerald-200 bg-emerald-50/50 rounded-lg p-3.5">
+                          <div className="text-xs font-bold text-emerald-800">実際の還付見込累計</div>
+                          <div className="text-xl font-extrabold text-emerald-700 mt-1">
+                            {formatMan(comprehensive.plans[0].actualTaxCredit)}
+                          </div>
+                        </div>
+                        <div className={`border rounded-lg p-3.5 ${comprehensive.plans[0].taxCreditShortfall > 0 ? 'border-rose-200 bg-rose-50/50' : 'border-slate-200'}`}>
+                          <div className="text-xs font-bold text-slate-700">納税上限による取りこぼし</div>
+                          <div className={`text-xl font-extrabold mt-1 ${comprehensive.plans[0].taxCreditShortfall > 0 ? 'text-rose-600' : 'text-slate-600'}`}>
+                            {formatMan(comprehensive.plans[0].taxCreditShortfall)}
+                          </div>
+                        </div>
+                      </div>
+
+                      {comprehensive.taxAdvice.map((adv, idx) => (
+                        <div key={idx} className="bg-blue-50 border border-blue-200 rounded-lg p-3 text-xs text-blue-900">
+                          {adv}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* ==================== TAB 6: 金利上昇ストレステスト ==================== */}
+                  {activeTab === 'stress' && (
+                    <div className="space-y-4">
+                      <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 text-xs text-slate-800">
+                        <div className="font-bold text-slate-900 mb-1">
+                          【{capacity.bankName}】ストレステスト診断サマリー
+                        </div>
+                        <p className="leading-relaxed">{stressTest.summaryAdvice}</p>
+                      </div>
+
+                      {stressTest.scenarios.length > 0 ? (
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-xs text-left border-collapse">
+                            <thead>
+                              <tr className="bg-slate-100 text-slate-700 border-b border-slate-200">
+                                <th className="p-2">時期</th>
+                                <th className="p-2">上昇幅</th>
+                                <th className="p-2">新・毎月返済額</th>
+                                <th className="p-2">手取り比率</th>
+                                <th className="p-2">判定</th>
+                                <th className="p-2">維持繰上目安</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-200">
+                              {stressTest.scenarios.map((s, idx) => {
+                                const badgeClass =
+                                  s.safetyLevel === 'safe'
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : s.safetyLevel === 'caution'
+                                    ? 'bg-amber-100 text-amber-800'
+                                    : 'bg-rose-100 text-rose-800';
+                                return (
+                                  <tr key={idx}>
+                                    <td className="p-2 font-bold">{s.shockYear}年後</td>
+                                    <td className="p-2 font-semibold text-blue-700">+{s.rateHike.toFixed(1)}%</td>
+                                    <td className="p-2 font-bold">
+                                      {s.newMonthlyPayment.toLocaleString()}円
+                                      <span className="block text-[10px] text-rose-600">(+{s.monthlyIncrease.toLocaleString()}円)</span>
+                                    </td>
+                                    <td className="p-2 font-bold">{s.netIncomeRatioPct}%</td>
+                                    <td className="p-2">
+                                      <span className={`px-1.5 py-0.5 rounded font-bold text-[10px] ${badgeClass}`}>
+                                        {s.statusLabel}
+                                      </span>
+                                    </td>
+                                    <td className="p-2 font-semibold text-slate-700">
+                                      約{formatMan(s.requiredPrepaymentToKeepInitial)}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      ) : (
+                        <div className="text-xs text-slate-500 p-4 border border-slate-200 rounded-lg">
+                          返済期間が5年以下のため該当しません。
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* ==================== TAB 7: 繰上返済シミュレーター ==================== */}
+                  {activeTab === 'prepay' && (
+                    <div className="space-y-4">
+                      {safeYears >= 2 ? (
+                        <>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 p-3.5 rounded-xl border border-slate-200 text-xs">
+                            <div>
+                              <div className="flex justify-between font-bold text-slate-700 mb-1">
+                                <span>繰上返済を行う時期</span>
+                                <span className="text-blue-700">{prepayResult.safeYear}年後（残債 {formatMan(prepayResult.balanceBefore)}）</span>
+                              </div>
+                              <input
+                                type="range" min="1" max={Math.max(1, safeYears - 1)} step="1"
+                                value={prepayResult.safeYear}
+                                onChange={(e) => setPrepayYear(Number(e.target.value))}
+                                className="w-full"
+                              />
+                            </div>
+                            <div>
+                              <div className="flex justify-between items-center font-bold text-slate-700 mb-1">
+                                <span>繰上返済額（万円）</span>
+                                <div className="flex items-center gap-1">
+                                  <SafeNumberInput
+                                    min={50} max={10000}
+                                    value={prepayAmountMan}
+                                    onChange={setPrepayAmountMan}
+                                    className="w-20 border border-blue-300 rounded px-2 py-1 text-right font-extrabold text-blue-700 bg-white"
+                                  />
+                                  <span>万円</span>
+                                </div>
+                              </div>
+                              <input
+                                type="range" min="50" max="2000" step="50"
+                                value={Math.min(2000, prepayAmountMan)}
+                                onChange={(e) => setPrepayAmountMan(Number(e.target.value))}
+                                className="w-full"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                            <div className="border-2 border-blue-600 rounded-xl p-4 bg-blue-50/20 space-y-2">
+                              <div className="font-extrabold text-sm text-blue-900">① 期間短縮型（利息削減重視）</div>
+                              <div className="pt-2 border-t border-slate-200 flex justify-between items-center">
+                                <span className="text-slate-700 font-bold">完済短縮効果</span>
+                                <span className="text-base font-extrabold text-blue-700">
+                                  {prepayResult.savedYears}年{prepayResult.savedRemMonths}ヶ月 短縮
+                                </span>
+                              </div>
+                              <div className="flex justify-between items-center">
+                                <span className="text-slate-700 font-bold">軽減される総利息</span>
+                                <span className="text-base font-extrabold text-emerald-700">
+                                  約 {formatMan(prepayResult.periodShortInterestSaved)} お得
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="border border-slate-300 rounded-xl p-4 space-y-2">
+                              <div className="font-extrabold text-sm text-slate-900">② 返済額軽減型（毎月ゆとり重視）</div>
+                              <div className="pt-2 border-t border-slate-200 flex justify-between items-center">
+                                <span className="text-slate-700 font-bold">新・毎月返済額</span>
+                                <span className="text-base font-extrabold text-slate-900">
+                                  {prepayResult.newMonthlyPayment.toLocaleString()}円/月
+                                  <span className="text-xs text-emerald-700 ml-1">(▲{prepayResult.monthlyReduction.toLocaleString()}円)</span>
+                                </span>
+                              </div>
+                              <div className="flex justify-between items-center">
+                                <span className="text-slate-700 font-bold">軽減される総利息</span>
+                                <span className="text-base font-extrabold text-emerald-700">
+                                  約 {formatMan(prepayResult.paymentReduceInterestSaved)} お得
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        </>
+                      ) : (
+                        <div className="text-xs text-slate-500 p-4 border border-slate-200 rounded-lg">
+                          返済期間を2年以上に設定してください。
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </main>
+
+          {/* ==================== スマホ専用：画面下部固定ナビゲーションバー ==================== */}
+          <nav className="lg:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 shadow-lg z-40 grid grid-cols-3 text-xs font-bold no-print">
+            <button
+              onClick={() => {
+                setMobileSection('input');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className={`py-2.5 flex flex-col items-center justify-center gap-0.5 ${
+                mobileSection === 'input' ? 'text-blue-600 bg-blue-50/60' : 'text-slate-500'
+              }`}
+            >
+              <span className="text-base">✏️</span>
+              <span>① 条件入力</span>
+            </button>
+
+            <button
+              onClick={() => {
+                setMobileSection('banks');
+                setActiveTab('compareAll');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className={`py-2.5 flex flex-col items-center justify-center gap-0.5 border-x border-slate-100 ${
+                mobileSection === 'banks' ? 'text-blue-600 bg-blue-50/60' : 'text-slate-500'
+              }`}
+            >
+              <span className="text-base">🏦</span>
+              <span>② 12銀行比較 ({passedBanksCount}行OK)</span>
+            </button>
+
+            <button
+              onClick={() => {
+                setMobileSection('detail');
+                if (activeTab === 'compareAll') setActiveTab('funds');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className={`py-2.5 flex flex-col items-center justify-center gap-0.5 ${
+                mobileSection === 'detail' ? 'text-blue-600 bg-blue-50/60' : 'text-slate-500'
+              }`}
+            >
+              <span className="text-base">📊</span>
+              <span>③ 資金・グラフ・試算</span>
+            </button>
+          </nav>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
